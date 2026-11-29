@@ -1,7 +1,8 @@
-_commit: a728f53
+_commit: 78416da
 _src_path: git@github.com:mizucopo/repo-template.git
 author_email: mizu.copo@gmail.com
 author_name: みず
+docker_build_context_rules: []
 docker_image_name: prefect-worker
 docker_project_authored_revision: true
 docker_project_build:
@@ -71,7 +72,9 @@ docker_project_release_paths:
 docker_project_revision_path: revision
 docker_project_version_scheme: upstream-revision
 docker_registry: mizucopo
+docker_release_classification_job: release-classification
 docker_release_tag_prefix: ''
+docker_skip_classify: false
 project_description: Prefect Process Work Pool向けWorker Dockerイメージ
 project_name: prefect-worker
 project_version: 3.8.2
@@ -79,6 +82,7 @@ repo_template_policy_ruleset_source: false
 use_aws_ecr: false
 use_chrome_extension: false
 use_dependabot_docker: false
+use_dependabot_docker_compose: false
 use_dependabot_github_actions: true
 use_docker: true
 use_dockerhub_legacy_token: false
