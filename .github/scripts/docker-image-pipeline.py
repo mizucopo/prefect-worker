@@ -1,0 +1,723 @@
+#!/usr/bin/env python3
+"""Shared Docker Hub release protocol for project-owned image hooks."""
+
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from urllib import error, parse, request
+
+HOOK = Path(".github/scripts/docker-image-project.sh")
+OWNER = Path(".github/scripts/manage-docker-image-owner.sh")
+TAG_PATTERN = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}\Z")
+NAME_PATTERN = re.compile(r"[a-z][a-z0-9_-]*\Z")
+REPOSITORY_PATTERN = re.compile(r"[a-z0-9][a-z0-9_.-]*/[a-z0-9][a-z0-9_.-]*\Z")
+
+
+class PipelineError(Exception):
+    """A state cannot be confirmed or a release contract is violated."""
+
+
+def command(
+    *args: str, capture: bool = False, env: dict[str, str] | None = None
+) -> str:
+    result = subprocess.run(
+        args,
+        check=False,
+        text=True,
+        stdout=subprocess.PIPE if capture else None,
+        env=env,
+    )
+    if result.returncode != 0:
+        raise PipelineError(f"Command failed ({result.returncode}): {args[0]}")
+    return result.stdout if capture else ""
+
+
+def required_env(name: str) -> str:
+    value = os.environ.get(name, "")
+    if not value:
+        raise PipelineError(f"{name} is required")
+    return value
+
+
+def project_env() -> dict[str, str]:
+    return {
+        key: value
+        for key, value in os.environ.items()
+        if key not in {"GH_TOKEN", "DOCKERHUB_TOKEN"}
+    }
+
+
+def output(name: str, value: str) -> None:
+    if "\n" in value or "\r" in value:
+        raise PipelineError(f"Invalid output value for {name}")
+    with Path(required_env("GITHUB_OUTPUT")).open("a") as stream:
+        stream.write(f"{name}={value}\n")
+
+
+def repository() -> str:
+    value = required_env("IMAGE_REPOSITORY")
+    if not REPOSITORY_PATTERN.fullmatch(value):
+        raise PipelineError(
+            "IMAGE_REPOSITORY must be a Docker Hub namespace/repository"
+        )
+    return value
+
+
+def validate_tag(tag: object, label: str) -> str:
+    if not isinstance(tag, str) or not TAG_PATTERN.fullmatch(tag) or tag == "latest":
+        raise PipelineError(f"{label} is not an immutable Docker tag")
+    return tag
+
+
+def resolve_plan() -> dict:
+    plan = declared_plan()
+    return validate_plan(plan)
+
+
+def release_controller():
+    module_path = Path(__file__).with_name("release.py")
+    spec = importlib.util.spec_from_file_location("numbering", module_path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def declared_plan() -> dict:
+    """Read numbered data for release or the current declaration for quality."""
+    frozen = os.environ.get("RELEASE_PLAN_OUTPUT")
+    if frozen:
+        publication = json.loads(Path(frozen).read_text())["publication"]
+    else:
+        module = release_controller()
+        control = Path(".")
+        policy = json.loads((control / ".github/release.json").read_text())
+        git = module.Git()
+        tree = git.text("rev-parse", "HEAD")
+        version = module.read_version(git, tree, policy)
+        revision_path = policy["version"].get("revision_path")
+        revision = (
+            (git.blob(tree, revision_path, True) or b"r0").decode().strip()
+            if revision_path
+            else None
+        )
+        publication = module.publication(policy, version, revision)
+    return publication_plan(publication)
+
+
+def publication_plan(publication):
+    repositories = {image["repository"] for image in publication["images"]}
+    if repositories != {repository()}:
+        raise PipelineError("Image destination differs from the fixed declaration")
+    return {
+        "release_tag": publication["release_tag"],
+        "images": [
+            {"name": image["name"], "tag": image["tag"]}
+            for image in publication["images"]
+        ],
+        "latest_image": publication["latest_image"],
+        "release_paths": publication["release_paths"],
+    }
+
+
+def validate_plan(plan: dict) -> dict:
+    plan = json.loads(json.dumps(plan))
+    repo = repository()
+    if not isinstance(plan, dict) or set(plan) != {
+        "release_tag",
+        "images",
+        "latest_image",
+        "release_paths",
+    }:
+        raise PipelineError("Project plan must contain exactly the documented fields")
+    release_tag = plan["release_tag"]
+    if (
+        not isinstance(release_tag, str)
+        or not release_tag
+        or release_tag.startswith("-")
+        or release_tag == "latest"
+    ):
+        raise PipelineError("release_tag is not an immutable Git tag")
+    command("git", "check-ref-format", f"refs/tags/{release_tag}")
+    images = plan["images"]
+    if not isinstance(images, list) or not 1 <= len(images) <= 16:
+        raise PipelineError("images must contain 1 to 16 ordered entries")
+    names: set[str] = set()
+    tags: set[str] = set()
+    for image in images:
+        if not isinstance(image, dict) or set(image) != {"name", "tag"}:
+            raise PipelineError("Each image must contain name and tag")
+        name = image["name"]
+        tag = validate_tag(image["tag"], "image tag")
+        marker_ref = f"refs/heads/automation/docker-images/{tag}"
+        marker_check = subprocess.run(
+            ["git", "check-ref-format", marker_ref],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        if marker_check.returncode != 0:
+            raise PipelineError(
+                f"Image tag cannot be used as an ownership marker: {tag}"
+            )
+        if not isinstance(name, str) or not NAME_PATTERN.fullmatch(name):
+            raise PipelineError("Image name must be lowercase letters, digits, _ or -")
+        if name in names or tag in tags:
+            raise PipelineError("Image names and tags must be unique")
+        names.add(name)
+        tags.add(tag)
+    latest = plan["latest_image"]
+    if latest is not None and (not isinstance(latest, str) or latest not in names):
+        raise PipelineError("latest_image must name a listed image or be null")
+    paths = plan["release_paths"]
+    if not isinstance(paths, list) or not paths:
+        raise PipelineError("release_paths must be a nonempty array")
+    for path in paths:
+        if (
+            not isinstance(path, str)
+            or not path
+            or "\n" in path
+            or "\r" in path
+            or path.startswith("/")
+            or "\\" in path
+            or ".." in Path(path).parts
+        ):
+            raise PipelineError(
+                "release_paths must contain repository-relative Git paths"
+            )
+    plan["image_repository"] = repo
+    return plan
+
+
+def hook(action: str, plan: dict, *args: str, capture: bool = False) -> str:
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "docker-release-plan.json"
+        path.write_text(json.dumps(plan) + "\n")
+        env = {**project_env(), "DOCKER_RELEASE_PLAN": str(path)}
+        return command("bash", str(HOOK), action, *args, capture=capture, env=env)
+
+
+def api_json(
+    url: str, token: str | None = None, payload: dict | None = None
+) -> tuple[int, object]:
+    headers = {"Accept": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    data = None
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+        data = json.dumps(payload).encode()
+    req = request.Request(url, data=data, headers=headers)
+    try:
+        with request.urlopen(req, timeout=30) as response:
+            status = response.status
+            body = response.read()
+    except error.HTTPError as exc:
+        try:
+            status = exc.code
+            body = exc.read()
+        finally:
+            exc.close()
+    except error.URLError as exc:
+        raise PipelineError(
+            f"Could not inspect remote state at {url}: {exc.reason}"
+        ) from exc
+    if status == 404:
+        return status, None
+    if status != 200:
+        raise PipelineError(f"Remote state lookup failed at {url}: HTTP {status}")
+    try:
+        return status, json.loads(body)
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise PipelineError(
+            f"Remote state lookup returned invalid JSON at {url}"
+        ) from exc
+
+
+def github_release_exists(tag: str) -> bool:
+    api = required_env("GITHUB_API_URL")
+    repo = required_env("GITHUB_REPOSITORY")
+    token = required_env("GH_TOKEN")
+    url = f"{api}/repos/{repo}/releases/tags/{parse.quote(tag, safe='')}"
+    status, _ = api_json(url, token)
+    return status == 200
+
+
+def docker_login() -> None:
+    result = subprocess.run(
+        [
+            "docker",
+            "login",
+            "--username",
+            required_env("DOCKERHUB_USERNAME"),
+            "--password-stdin",
+        ],
+        input=required_env("DOCKERHUB_TOKEN"),
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise PipelineError("Could not log in to Docker Hub")
+
+
+def image_exists(plan: dict, tag: str, *, verify: bool = False) -> bool:
+    controller = release_controller()
+    image = {
+        "name": tag,
+        "registry": "dockerhub",
+        "repository": plan["image_repository"],
+        "tag": tag,
+    }
+    try:
+        digest = (
+            controller.verify_published_image(image)
+            if verify
+            else controller.image_digest(image)
+        )
+    except controller.PreparationError as exc:
+        raise PipelineError(str(exc)) from exc
+    return digest is not None
+
+
+def local_tag_commit(tag: str) -> str | None:
+    command("git", "fetch", "--force", "--tags")
+    result = subprocess.run(
+        ["git", "show-ref", "--tags", "--verify", "--quiet", f"refs/tags/{tag}"],
+        check=False,
+    )
+    if result.returncode == 1:
+        return None
+    if result.returncode != 0:
+        raise PipelineError(f"Could not inspect Git tag {tag}")
+    return command(
+        "git", "rev-list", "-n", "1", f"refs/tags/{tag}", capture=True
+    ).strip()
+
+
+def report(lines: list[str]) -> None:
+    message = "\n".join(lines) + "\n"
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with Path(summary).open("a") as stream:
+            stream.write(message)
+    print(message)
+
+
+def publish_images(plan, states, publish):
+    """Share immutable image ownership and ordering across both release paths."""
+    for image in plan["images"]:
+        if states[image["name"]]:
+            command("bash", str(OWNER), "verify", image["tag"])
+    if not all(states.values()):
+        docker_login()
+    refs = {}
+    for image in plan["images"]:
+        name, image_tag = image["name"], image["tag"]
+        ref = f"{plan['image_repository']}:{image_tag}"
+        if not states[name]:
+            command("bash", str(OWNER), "record", image_tag)
+            publish(name, ref, refs)
+            if not image_exists(plan, image_tag, verify=True):
+                raise PipelineError(f"Image was not published: {ref}")
+        refs[name] = ref
+
+
+def release(plan: dict, *, is_prerelease: bool) -> None:
+    if required_env("GITHUB_REF") != "refs/heads/main":
+        raise PipelineError("Docker project releases must run from main")
+    tag = plan["release_tag"]
+    commit = required_env("RELEASE_SHA")
+    tag_commit = local_tag_commit(tag)
+    if tag_commit != commit:
+        raise PipelineError(f"Git tag {tag} points to {tag_commit}, not {commit}")
+    release_exists = github_release_exists(tag)
+    if release_exists and tag_commit is None:
+        raise PipelineError("GitHub Release exists without the matching Git tag")
+    states = {
+        image["name"]: image_exists(plan, image["tag"])
+        for image in plan["images"]
+    }
+    if release_exists and not all(states.values()):
+        raise PipelineError(
+            "Published release is missing images; refusing to change it"
+        )
+    publish_images(
+        plan, states, lambda name, ref, _refs: hook("publish", plan, name, ref)
+    )
+    if not release_exists:
+        notes = hook("notes", plan, capture=True)
+        if not notes.strip():
+            raise PipelineError("Project release notes must not be empty")
+        with tempfile.TemporaryDirectory() as directory:
+            notes_file = Path(directory) / "release-notes.md"
+            notes_file.write_text(notes)
+            command(
+                "python3",
+                "-I",
+                ".github/scripts/release.py",
+                "create",
+                env={
+                    **os.environ,
+                    "RELEASE_NOTES_PATH": str(notes_file),
+                    "RELEASE_DRAFT": "true",
+                },
+            )
+    latest = plan["latest_image"]
+    if latest is None or is_prerelease:
+        output("promote_latest", "false")
+    else:
+        output("promote_latest", "true")
+
+
+BUILD_SPEC = Path(".github/docker-project-build.json")
+SHA_PATTERN = re.compile(r"[0-9a-f]{40}\Z")
+BUILD_ARG = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
+UPSTREAM_TAG = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\Z")
+
+
+def source_policy():
+    controller = release_controller()
+    git = controller.Git()
+    tree = git.text("rev-parse", "HEAD").strip()
+    policy = controller.policy_at(git, tree)
+    if policy["publication"].get("tag_source_commit") is not True:
+        raise PipelineError("Declarative publication is not configured")
+    return git, tree, policy
+
+
+def authored_value(git, tree, path, *, optional=False):
+    blob = git.blob(tree, path, optional=optional)
+    if blob is None:
+        return ""
+    try:
+        value = blob.decode().rstrip("\n")
+    except UnicodeDecodeError as exc:
+        raise PipelineError(f"Invalid UTF-8 in {path}") from exc
+    if "\n" in value or "\r" in value:
+        raise PipelineError(f"{path} must contain one line")
+    return value.strip()
+
+
+def version_forbidden_prefix():
+    data = json.loads(BUILD_SPEC.read_text())
+    if not isinstance(data, dict):
+        raise PipelineError("Invalid image build declaration")
+    prefix = data.get("version_forbidden_prefix", "")
+    if prefix != "" and not string_value(prefix):
+        raise PipelineError("Invalid forbidden upstream version prefix")
+    return prefix
+
+
+def source_publication(controller, git, tree, policy):
+    version = authored_value(git, tree, policy["version"]["sources"][0]["path"])
+    prefix = version_forbidden_prefix()
+    if not UPSTREAM_TAG.fullmatch(version) or version == "latest" or (
+        prefix and version.startswith(prefix)
+    ):
+        raise PipelineError("Invalid upstream image tag in version")
+    revision = authored_value(
+        git, tree, policy["version"]["revision_path"], optional=True
+    ) or None
+    try:
+        return version, controller.publication(policy, version, revision)
+    except controller.PreparationError as exc:
+        raise PipelineError(str(exc)) from exc
+
+
+def source_plan(publication):
+    plan = validate_plan(publication_plan(publication))
+    if plan["latest_image"] is not None:
+        raise PipelineError("Authored source releases do not promote Latest")
+    return plan
+
+
+def checked_sha(value, name):
+    if not SHA_PATTERN.fullmatch(value):
+        raise PipelineError(f"{name} must be a complete commit SHA")
+    return value
+
+
+def release_inputs_changed(git, paths, before, after, *, from_pr):
+    checked_sha(before, "Before")
+    checked_sha(after, "After")
+    if before == "0" * 40:
+        raise PipelineError("New release branch requires manual dispatch")
+    base = git.text("merge-base", before, after) if from_pr else before
+    # In the adoption commit the generated build declaration replaces old
+    # workflows, not product code. Future declaration edits affect publication.
+    active = [
+        path for path in paths
+        if path != BUILD_SPEC.as_posix() or git.blob(base, path, optional=True)
+    ]
+    return bool(git.command("diff", "--name-only", "-z", base, after, "--", *(
+        f":(literal){path}" for path in active
+    )))
+
+
+def check_tags():
+    git, tree, policy = source_policy()
+    paths = policy["publication"]["release_paths"]
+    if not release_inputs_changed(
+        git, paths, required_env("PR_BASE_SHA"), required_env("PR_HEAD_SHA"),
+        from_pr=True,
+    ):
+        report(["No release inputs changed; skipping duplicate tag checks."])
+        return
+    _, publication = source_publication(release_controller(), git, tree, policy)
+    plan = source_plan(publication)
+    api = required_env("GITHUB_API_URL")
+    repo = required_env("GITHUB_REPOSITORY")
+    tag = parse.quote(plan["release_tag"], safe="")
+    url = f"{api}/repos/{repo}/git/ref/tags/{tag}"
+    status, _ = api_json(url, required_env("GH_TOKEN"))
+    if status == 200 or any(image_exists(plan, image["tag"]) for image in plan["images"]):
+        raise PipelineError("A Git or Docker image tag already exists; use an unused revision")
+    report(["Available release tags:", plan["release_tag"], *(
+        f"{plan['image_repository']}:{image['tag']}" for image in plan["images"]
+    )])
+
+
+def build_path(value, *, directory=False):
+    if not isinstance(value, str) or not (
+        value == "." and directory
+        or re.fullmatch(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*", value)
+    ):
+        raise PipelineError("Invalid build path")
+    path = Path(value)
+    if (
+        path.is_absolute()
+        or any(part in (".", "..") or part.casefold() == ".git" for part in path.parts)
+        or not path.resolve().is_relative_to(Path.cwd().resolve())
+        or not (path.is_dir() if directory else path.is_file())
+    ):
+        raise PipelineError(f"Missing or unsafe build path: {value}")
+    return value
+
+
+def string_value(value):
+    return (
+        isinstance(value, str)
+        and bool(value)
+        and not any(ch in value for ch in "\0\r\n")
+    )
+
+
+def read_build_spec(plan):
+    spec = json.loads(BUILD_SPEC.read_text())
+    if not isinstance(spec, dict) or set(spec) - {"images", "notes", "shellcheck", "version_forbidden_prefix"}:
+        raise PipelineError("Unexpected fields in the image build declaration")
+    images = spec.get("images")
+    names = [image["name"] for image in plan["images"]]
+    if not isinstance(images, dict) or set(images) != set(names):
+        raise PipelineError("Build declaration must match all published images")
+    preceding = set()
+    for name in names:
+        entry = images[name]
+        if not isinstance(entry, dict) or set(entry) - {
+            "dockerfile", "context", "args", "check", "smoke", "dockerfile_contains"
+        }:
+            raise PipelineError(f"Invalid build fields for {name}")
+        dockerfile = build_path(entry.get("dockerfile"))
+        if dockerfile not in plan["release_paths"]:
+            raise PipelineError(f"Declare {dockerfile} in docker_project_release_paths")
+        build_path(entry.get("context", "."), directory=True)
+        args = entry.get("args", {})
+        if not isinstance(args, dict):
+            raise PipelineError(f"Invalid build arguments for {name}")
+        for arg, value in args.items():
+            if not BUILD_ARG.fullmatch(arg) or not (
+                string_value(value)
+                or isinstance(value, dict) and (
+                    value == {"version": True} and value["version"] is True
+                    or set(value) == {"image"}
+                    and isinstance(value["image"], str)
+                    and value["image"] in preceding
+                )
+            ):
+                raise PipelineError(f"Invalid build argument for {name}: {arg}")
+        if type(entry.get("check", False)) is not bool:
+            raise PipelineError(f"Invalid build check setting for {name}")
+        smoke = entry.get("smoke", [])
+        if not isinstance(smoke, list) or not all(
+            isinstance(argv, list) and argv and all(string_value(arg) for arg in argv)
+            for argv in smoke
+        ):
+            raise PipelineError(f"Invalid smoke command list for {name}")
+        needles = entry.get("dockerfile_contains", [])
+        if not isinstance(needles, list) or not all(string_value(s) for s in needles):
+            raise PipelineError(f"Invalid Dockerfile assertions for {name}")
+        preceding.add(name)
+    notes = spec.get("notes", {})
+    if not isinstance(notes, dict) or set(notes) - {"heading", "introduction", "labels"}:
+        raise PipelineError("Invalid release notes declaration")
+    if not all(string_value(notes[key]) for key in ("heading", "introduction") if key in notes):
+        raise PipelineError("Invalid release notes text")
+    labels = notes.get("labels", {})
+    if not isinstance(labels, dict) or set(labels) - set(names) or not all(
+        string_value(value) for value in labels.values()
+    ):
+        raise PipelineError("Invalid release image labels")
+    if type(spec.get("shellcheck", False)) is not bool:
+        raise PipelineError("Invalid ShellCheck setting")
+    return spec
+
+
+def docker_build(entry, version, refs, image_ref, *, publish=False):
+    args = []
+    for name, value in entry.get("args", {}).items():
+        if isinstance(value, dict):
+            value = refs[value["image"]] if "image" in value else version
+        args.extend(("--build-arg", f"{name}={value}"))
+    args.extend(("--file", entry["dockerfile"], "--", entry.get("context", ".")))
+    env = project_env()
+    build = ("docker", "buildx", "build", "--builder", "default")
+    if not publish and entry.get("check", False):
+        command(*build, "--check", *args, env=env)
+    command(*build, "--load", "--tag", image_ref, *args, env=env)
+
+
+def source_quality(plan, version, spec):
+    if spec.get("shellcheck", False):
+        scripts = sorted(
+            str(path)
+            for directory in ("scripts", "tests", ".github/scripts")
+            for path in Path(directory).glob("*.sh")
+        )
+        if scripts:
+            command("shellcheck", "--", *scripts, env=project_env())
+    refs = {}
+    for image in plan["images"]:
+        name = image["name"]
+        entry = spec["images"][name]
+        if entry.get("dockerfile_contains"):
+            content = Path(entry["dockerfile"]).read_text()
+            if any(needle not in content for needle in entry["dockerfile_contains"]):
+                raise PipelineError(f"Dockerfile requirements are missing for {name}")
+        image_ref = f"repo-template-{name}:pr"
+        docker_build(entry, version, refs, image_ref)
+        for program, *args in entry.get("smoke", []):
+            command("docker", "run", "--rm", "--entrypoint", program, "--",
+                    image_ref, *args, env=project_env())
+        refs[name] = image_ref
+
+
+def source_notes(plan, spec):
+    notes = spec.get("notes", {})
+    group = [f"## {notes.get('heading', 'Docker images')}", ""]
+    if notes.get("introduction"):
+        group.extend((notes["introduction"], ""))
+    for image in plan["images"]:
+        name = image["name"]
+        label = notes.get("labels", {}).get(name, name)
+        group.append(f"- {label}: `{plan['image_repository']}:{image['tag']}`")
+    group.extend(("", f"Docker Hub: https://hub.docker.com/r/{plan['image_repository']}", ""))
+    return "\n".join(group)
+
+
+def source_release_exists(tag):
+    api = required_env("GITHUB_API_URL")
+    repo = required_env("GITHUB_REPOSITORY")
+    url = f"{api}/repos/{repo}/releases/tags/{parse.quote(tag, safe='')}"
+    status, release = api_json(url, required_env("GH_TOKEN"))
+    if status == 404:
+        return False
+    if (
+        not isinstance(release, dict)
+        or release.get("tag_name") != tag
+        or release.get("draft") is not False
+        or release.get("prerelease") is not False
+    ):
+        raise PipelineError(f"Unexpected existing GitHub Release state for {tag}")
+    return True
+
+
+def source_release(plan, version, spec, tree):
+    if required_env("GITHUB_REF") != "refs/heads/main":
+        raise PipelineError("Docker project releases must run from main")
+    commit = checked_sha(required_env("RELEASE_SHA"), "Publication source")
+    if tree != commit:
+        raise PipelineError("Publication must use the exact checked-out source commit")
+    tag = plan["release_tag"]
+    tag_commit = local_tag_commit(tag)
+    if tag_commit is not None and tag_commit != commit:
+        raise PipelineError(f"Git tag {tag} points to a different commit")
+    exists = source_release_exists(tag)
+    if tag_commit is None and exists:
+        raise PipelineError(f"Release {tag} exists without its Git tag")
+    states = {i["name"]: image_exists(plan, i["tag"]) for i in plan["images"]}
+    if tag_commit is not None and not all(states.values()):
+        raise PipelineError("A tagged release is missing one or more immutable images")
+    if exists:
+        # A complete historical release (including pre-migration releases)
+        # must not be republished or rewritten.
+        report([f"Release {tag} already exists for this commit."])
+        return
+    if tag_commit is None:
+        def publish(name, ref, refs):
+            docker_build(spec["images"][name], version, refs, ref, publish=True)
+            command("docker", "push", ref, env=project_env())
+
+        publish_images(plan, states, publish)
+        # Reserve the Git tag only once both immutable images are available.
+        # The completed tag always names the original source, not a new main commit.
+        command("git", "-c", "user.name=github-actions[bot]", "-c",
+                "user.email=41898282+github-actions[bot]@users.noreply.github.com",
+                "tag", "-a", "-m", f"Release {tag}", tag, commit)
+        command("git", "push", "origin", f"refs/tags/{tag}")
+    # Markers can be cleared once the immutable Git tag binds the artifacts,
+    # including on a rerun after the tag was pushed but creation did not finish.
+    for image in plan["images"]:
+        command("bash", str(OWNER), "remove", image["tag"])
+    with tempfile.TemporaryDirectory() as directory:
+        notes_file = Path(directory) / "release-notes.md"
+        notes_file.write_text(source_notes(plan, spec), encoding="utf-8")
+        command("gh", "release", "create", tag, "--verify-tag", "--latest=false",
+                "--title", f"Release {tag}", "--notes-file", str(notes_file))
+
+
+def main() -> None:
+    if len(sys.argv) != 2 or sys.argv[1] not in {"quality", "release", "check-tags", "release-source"}:
+        raise PipelineError("Usage: docker-image-pipeline.py {quality|release|check-tags|release-source}")
+    action = sys.argv[1]
+    if action == "check-tags":
+        check_tags()
+        return
+    if action == "release-source" or action == "quality":
+        git, tree, policy = source_policy()
+        version, publication = source_publication(release_controller(), git, tree, policy)
+        plan = source_plan(publication)
+        spec = read_build_spec(plan)
+        if action == "quality":
+            source_quality(plan, version, spec)
+        elif os.environ.get("GITHUB_EVENT_NAME") != "push" or release_inputs_changed(
+            git, plan["release_paths"], required_env("SOURCE_BEFORE"), tree,
+            from_pr=False,
+        ):
+            source_release(plan, version, spec, tree)
+        else:
+            report(["No existing release inputs changed; skipping publication."])
+        return
+    if action == "release":
+        if not os.environ.get("RELEASE_PLAN_OUTPUT"):
+            raise PipelineError("Numbered publication data is missing")
+        numbering = release_controller()
+        recorded = numbering.checkout_plan(numbering.Git())
+        if json.loads(Path(os.environ["RELEASE_PLAN_OUTPUT"]).read_text()) != recorded:
+            raise PipelineError("Publication data differs from the numbered commit")
+    plan = resolve_plan()
+    if action == "quality":
+        hook("quality", plan)
+    else:
+        release(plan, is_prerelease=recorded["publication"]["is_prerelease"])
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (PipelineError, OSError, ValueError) as exc:
+        print(f"::error::{exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
