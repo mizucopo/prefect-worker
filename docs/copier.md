@@ -36,21 +36,26 @@
 | `project_version` | `3.8.2` | 初期生成時のSemVer回答として保持する。現在のUpstream Prefect Image Tagは `version` が正本であり、この回答から採番しない |
 | `use_version_management` | `true` | 新設項目の既定値を採用する。Worker Imageの公開入力として `version` を保持する |
 | `author_name` | `みず` | 正しい。MIT LICENSE の著作者名と一致する |
-| `author_email` | `mizu.copo@gmail.com` | 正しい。リポジトリのcommit作者メールと一致する。テンプレート標準のrelease workflowを有効にした場合は、`author_name` とともにannotated tagの作者設定に使われる |
+| `author_email` | `mizu.copo@gmail.com` | 正しい。リポジトリのcommit作者メールと一致する。このプロジェクトの公開タグの作者は GitHub Actions |
 | `docker_image_name` | `prefect-worker` | 正しい。Worker Imageの公開先として設定した Docker Hub repository `mizucopo/prefect-worker` と一致する |
 | `docker_registry` | `mizucopo` | 正しい。Docker Hub のnamespaceおよびログインユーザーと一致する |
 | `use_aws_ecr` | `false` | 正しい。配布先は AWS ECR ではなく Docker Hub |
 | `use_chrome_extension` | `false` | 正しい。Chrome Extension のsource、package、buildは存在しない |
 | `use_docker` | `true` | 正しい。このリポジトリの主要成果物は2種類の Docker image |
 | `use_dependabot_docker` | `false` | 正しい。Dockerfileの `FROM` imageをbuild `ARG` で指定しており、Docker Dependabotの更新対象にならない |
-| `use_dependabot_github_actions` | `true` | 正しい。固有workflowを含むGitHub Actionsのpin更新を監視する |
-| `use_gh_actions_docker_quality` | `false` | 正しい。テンプレート標準は単一imageのbuild/smokeを前提とするため、依存順序のあるBase/Process 2 imageを検証する固有workflowを保持する |
-| `use_gh_actions_docker_release` | `false` | 正しい。単一image向けの標準releaseは使わず、2種類のimmutableなWorker Imageを扱う固有workflowを保持する |
-| `use_gh_actions_docker_project_pipeline` | `false` | 採番コミット、タグ確定時点、重複検査と復旧の動作が現行と異なるため、共通 release を有効化しない |
-| `use_repo_template_policy` | `true` | 共通設定と workflow の逸脱を PR で検査する。既存運用に必要な workflow 3 本だけを完全パスで例外にする |
-| `repo_template_policy_ruleset_source` | `false` | 個人所有の採用先なので通常の PR チェックを維持する。組織 Ruleset 用のソースは生成しない |
+| `use_dependabot_github_actions` | `true` | 正しい。共通 GitHub Actions の pin 更新を監視する |
+| `use_gh_actions_docker_quality` | `false` | 正しい。単一イメージ用は使わず、複数イメージ用の共通パイプラインで検査する |
+| `use_gh_actions_docker_release` | `false` | 正しい。単一イメージ用は使わず、複数イメージ用の共通パイプラインで公開する |
+| `use_gh_actions_docker_project_pipeline` | `true` | 共通パイプラインで重複検査、Base/Process のビルドと検証、自動公開を行う |
+| `docker_project_version_scheme` | `upstream-revision` | `version` は Upstream Prefect Image Tag |
+| `docker_project_release_layout` | `base-process` | Base を先にビルド・公開し、そのイメージを Process の親に使う |
+| `docker_project_authored_revision` | `true` | `revision` は必要なときだけコミットで指定。ワークフローから main を更新しない |
+| `docker_project_filter_release_push` | `true` | main への push は公開入力が変わるときだけ公開する |
+| `docker_project_build` | `.copier-answers.yml` を参照 | Dockerfile、ビルド引数、スモークテスト、リリース本文を宣言し、共通処理から使う |
+| `use_repo_template_policy` | `true` | 共通設定と workflow の逸脱を PR で検査する。このリポジトリにワークフロー例外はない |
+| `repo_template_policy_ruleset_source` | `false` | 個人所有の採用先なので既定ブランチから起動する通知用チェックを使用。組織 Ruleset 用のソースは生成しない |
 | `use_gh_actions_codeql` | `false` | 新設項目の既定値を採用する。CodeQL workflowの生成やGitHub側の設定変更は行わない |
-| `use_gh_actions_release` | `false` | 正しい。Docker image公開後にGitHub Releaseを作る固有workflowを使う |
+| `use_gh_actions_release` | `false` | 正しい。GitHub Release は Docker Project Pipeline が作る |
 | `use_mit_license` | `true` | 正しい。MIT LICENSEを使用している |
 | `use_python` | `false` | 正しい。親imageにはPythonが含まれるが、このリポジトリ自体はPython packageやPython toolchainを管理しない |
 | `use_rust` | `false` | 正しい。Rust sourceとCargo projectは存在しない |
@@ -58,15 +63,11 @@
 
 無効なruntimeや配布機能にだけ表示される条件付き質問は、回答ファイルへ推測で追加しません。現在は `python_version`、`rust_version`、`node_version`、Chrome Extension/Tauriの各設定、AWS account/region、Chrome Extension release設定が対象外です。
 
-`repo_template_tauri_branding_assets_created: false` はCopierが管理する生成状態で、Tauriを使わないため既定値のまま保持します。廃止された `use_gh_actions_pr_tag_check` と旧runtime starter管理項目は、現行テンプレートの回答ファイルから削除されます。独自のtag検査workflowとWorker Imageの実装は削除しません。今回の更新では Repository Template Policy を有効にしました。Worker Image の公開に関する回答は変更しません。
-
-現在の `copier.yml` には、Shell runtime、テンプレート外のCI、Shell test、ドキュメント、デプロイを個別に表す回答項目はありません。これらは存在しない回答値を追加せず、リポジトリ固有のscript、workflow、READMEとして管理します。package managerも利用していないため、Python、Rust、Node.jsのruntime supportを有効化しません。
+Dockerfile と製品固有のシェルテストはこのリポジトリで管理します。公開の順序やタグの検査は共通パイプラインに任せます。Python を実行するのは共通 CI の内部のみで、このリポジトリの製品ランタイム設定は変更しません。
 
 ## 共通ポリシーの強制範囲
 
-個人所有のこのリポジトリでは、`repo-template-policy` は差分を知らせる通常の PR チェックです。検査コードはベース側を使いますが、チェック名を必須にしても、ワークフロー定義の出所は固定されません。
-
-独立した書き込み権限のあるコード所有者と必須レビューを用意するまでは、初回導入と共通設定の変更を人が確認します。CI の結果だけで判断せず、ワークフロー、検査スクリプト、ポリシー、Copier の回答・適用コミットの差分を確認します。今回は CODEOWNERS、GitHub の管理設定、公開経路を変更しません。対応する構成は [repo-template の導入手順](https://github.com/mizucopo/repo-template/blob/main/docs/repo-template-policy-trust.md) を参照してください。
+`repo-template-policy` は、既定ブランチのワークフローを使って差分を通知します。ワークフローが既定ブランチに入った後の PR から動作します。これはマージを強制的に止める GitHub 管理設定ではありません。導入の判断方法は [repo-template の導入手順](https://github.com/mizucopo/repo-template/blob/main/docs/repo-template-policy-trust.md) を参照してください。
 
 ## テンプレート差分
 
@@ -82,14 +83,12 @@
 
 Docker利用とDocker Dependabot監視を分離する共通変更は、[`repo-template` Issue #31](https://github.com/mizucopo/repo-template/issues/31) と [PR #32](https://github.com/mizucopo/repo-template/pull/32) で解消しました。このリポジトリは `use_docker: true` と `use_dependabot_docker: false` を併用し、Docker関連ファイルを維持したまま動作しない監視を生成しません。
 
-独立したGitHub Actions監視は、[`repo-template` Issue #40](https://github.com/mizucopo/repo-template/issues/40) とPR #61で共通化されました。このリポジトリは `use_dependabot_github_actions: true` を記録し、固有release workflowを通常のrelease入力に含めずにaction pinだけを更新できます。
+独立したGitHub Actions監視は、[`repo-template` Issue #40](https://github.com/mizucopo/repo-template/issues/40) とPR #61で共通化されました。このリポジトリは `use_dependabot_github_actions: true` を記録し、action pin の変更だけでは公開されません。
 
-### このリポジトリに残す固有差分
+Git/Docker Hub の重複検査、Base → Process の品質検査、変更時の自動公開は [repo-template #242](https://github.com/mizucopo/repo-template/pull/242) の共通版に切り替えました。独自ワークフロー3本と対応するポリシー例外はありません。[Docker Project Pipeline の仕様](docker-project-pipeline.md) を参照してください。
 
-- `version` はproject SemVerではなくUpstream Prefect Image Tagを保持する。親imageと公開tagを決める業務値であり、汎用テンプレートの `0.1.0` へ戻せない
-- `revision` は同じ Upstream Prefect Image Tag を再公開する場合だけ使う Worker Image Revision。上流の authored revision でも値は保持できるが、既存の公開手順とは同等ではない。
-- `.github/workflows/check-worker-image-release.yml`: `Check Worker Image Release / check` は、公開対象ファイルが変わる PR で Git tag と Docker Hub の base / process 両タグを公開前に検査する。共通 Docker Project Pipeline の PR 品質検査だけでは代替できない。
-- `.github/workflows/docker-quality-checks.yml`: `Docker Quality Checks / docker-quality-checks` は `version` から Base のビルド引数を取り、Base の PostgreSQL クライアント検証から同じローカルイメージを親にした Process の build / smoke までを実施する。単一イメージの共通 Docker Quality Checks はこのビルド引数と依存順序を引き継げず、複数イメージ版への切り替えはチェック名と検査内容を変える。
-- `.github/workflows/release-worker-images.yml`: 対象ファイルを変更する main push または main の手動実行に限り、Base → Process の順で既存の immutable tag を公開／復旧してから、ソースコミットを指す Git tag と GitHub Release を作る。最新タグは発行しない。上流の authored revision では main に採番コミットを追加し、イメージ公開より先にタグを確定する。公開時点と復旧の保証を変えないため、通常／復旧時の既存リリース本文の生成（#48）と既存タグの128文字境界のテスト（#49）を含めて現行経路を残す。
-- 上記3本だけを `.github/repo-template-policy.json` の `local_workflows` に完全パスで記録する。共通設定キーは除外しない。
-- `images/`、`scripts/`、`tests/`、`.github/scripts/`、`README.md`、`CONTEXT.md`、本書はWorker Imageの機能、用語、検証、現行仕様を管理するため、汎用テンプレートへ統合しない
+### このリポジトリに残す製品固有の内容
+
+- `version` は Upstream Prefect Image Tag、`revision` は同じ親イメージを再公開するときだけ指定する Worker Image Revision。
+- `images/` の Dockerfile と PostgreSQL クライアントの検証。イメージのビルド引数、依存順序、検証コマンドは Copier の回答に記載する。
+- README と CONTEXT に記載したプロジェクトの仕様や利用方法。

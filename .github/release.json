@@ -1,0 +1,45 @@
+{
+  "version": {
+    "scheme": "upstream-revision",
+    "revision_path": "revision",
+    "revision_policy": "authored",
+    "sources": [
+      {
+        "path": "version",
+        "format": "text"
+      }
+    ],
+    "locks": []
+  },
+  "publication": {
+    "release_tag": "{version}{revision_suffix}",
+    "github_release": true,
+    "filter_release_push": true,
+    "tag_source_commit": true,
+    "github_release_prerelease": false,
+    "release_paths": [
+      "version",
+      "revision",
+      "images/base/Dockerfile",
+      "images/process/Dockerfile",
+      ".github/docker-project-build.json"
+    ],
+    "latest_image": null,
+    "images": [
+      {
+        "name": "base",
+        "repository": "mizucopo/prefect-worker",
+        "tag": "{version}-base{revision_suffix}",
+        "aliases": [],
+        "registry": "dockerhub"
+      },
+      {
+        "name": "process",
+        "repository": "mizucopo/prefect-worker",
+        "tag": "{version}-process{revision_suffix}",
+        "aliases": [],
+        "registry": "dockerhub"
+      }
+    ]
+  }
+}

@@ -1,8 +1,4 @@
 {
-  "local_workflows": [
-    ".github/workflows/check-worker-image-release.yml",
-    ".github/workflows/docker-quality-checks.yml",
-    ".github/workflows/release-worker-images.yml"
-  ],
+  "local_workflows": [],
   "local_managed_keys": []
 }

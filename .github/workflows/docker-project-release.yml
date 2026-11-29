@@ -1,0 +1,45 @@
+name: Docker Project Release
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "version"
+      - "revision"
+      - "images/base/Dockerfile"
+      - "images/process/Dockerfile"
+      - ".github/docker-project-build.json"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout release source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Publish source images and GitHub Release
+        env:
+          IMAGE_REPOSITORY: "mizucopo/prefect-worker"
+          DOCKERHUB_USERNAME: "mizucopo"
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_BEFORE: ${{ github.event.before }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: python3 .github/scripts/docker-image-pipeline.py release-source

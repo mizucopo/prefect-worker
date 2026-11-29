@@ -1,22 +1,22 @@
 # Prefect Worker Image 固有の指示
 
-用語は `CONTEXT.md`、Worker Image Tagとreleaseの現行仕様は `README.md`、Copier回答と固有差分は `docs/copier.md` を参照します。
+用語は `CONTEXT.md`、Worker Image Tag と公開条件は `README.md`、Copier 回答は `docs/copier.md` を参照します。
 
 ## 検証
 
-`.github/workflows/docker-quality-checks.yml` に従い、次を実行します。
+共通の `Docker Project Quality Checks` と同じ入り口を使います。ローカルではイメージを push しません。
 
 ```sh
-shellcheck scripts/*.sh tests/*.sh .github/scripts/*.sh
-bash tests/resolve-worker-image-tags.sh
-bash tests/base-worker-image-postgresql-clients.sh
-actionlint
+bash .github/scripts/install-actionlint.sh
+.tools/bin/actionlint
+sh tests/base-worker-image-postgresql-clients.sh
+IMAGE_REPOSITORY=mizucopo/prefect-worker python3.14 .github/scripts/docker-image-pipeline.py quality
 ```
 
-Docker buildとsmoke testはworkflowの順序で、Base Worker Image、Process Worker Imageの順に実行します。ローカル検証ではimageをpushしません。両Dockerfileは `COPY` / `ADD` を使わず、追加のbuild context入力は不要です。
+ビルドとスモークテストは Base Worker Image、Process Worker Image の順です。両 Dockerfile は `COPY` / `ADD` を使わず、追加の build context 入力は不要です。
 
 ## リリース方針
 
-テンプレートの公開機構は使いません。Worker Image Releaseの入力と公開条件は `README.md` と `.github/workflows/release-worker-images.yml` が正本です。
+公開はテンプレートの `Docker Project Release` に任せます。Dockerfile、依存順序、製品固有の確認項目は `.copier-answers.yml` の `docker_project_build` に記述し、生成したワークフローや公開プログラムは個別に変更しません。
 
-`version` はUpstream Prefect Image Tag、`revision` は任意のWorker Image Revisionです。projectのSemVerとして採番しないでください。release入力を変更しないテンプレート・文書更新ではWorker Image Releaseを行わず、テンプレート向けの `release:*` ラベルも不要です。
+`version` は Upstream Prefect Image Tag、`revision` は任意の Worker Image Revision です。project の SemVer として採番しません。公開入力を変更しないテンプレート・文書更新では公開せず、`release:*` ラベルも不要です。

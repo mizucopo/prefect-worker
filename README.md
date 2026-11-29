@@ -32,10 +32,11 @@ printf "x.y.z-pythonX.Y\n" > version
 printf "r1\n" > revision
 ```
 
-`main` ブランチで `version`、`revision`、`images/base/Dockerfile`、`images/process/Dockerfile`、`scripts/resolve-worker-image-tags.sh`、または `.github/scripts/*.sh` が更新されると、GitHub Actions が Worker Image Release を作成します。
-open状態の `main` 向けPull Requestでは、merge baseからの差分で同じファイルが変更された場合だけ、予定するgit tagとDocker Hub tagが未使用かを検査します。merge済みなどclosed状態のPull Requestが編集されても、検査jobは実行しません。リリース対象を変更しない文書や設定だけのPull Requestでも、必須ステータスチェックを満たすためにworkflowは成功を報告し、重複タグ検査だけを省略します。
-`.github/workflows/release-worker-images.yml` だけの変更ではreleaseを開始しません。変更後のworkflowは、次に実際のrelease入力が更新されたときに使用します。手動公開が必要な場合は未使用の `version` または `revision` へ更新してから実行します。
-手動で実行する場合も、GitHub Actions の `Release Worker Images` workflow を `main` ブランチから実行します。
+`main` ブランチで `version`、`revision`、`images/base/Dockerfile`、`images/process/Dockerfile`、または [.github/docker-project-build.json](.github/docker-project-build.json) の既存内容が変更されると、共通の `Docker Project Release` が Worker Image を自動公開します。共通設定の初回追加や、workflow・文書のみの更新では公開しません。
+
+open 状態の `main` 向け Pull Request では、`Docker Project Quality Checks` がビルドとスモークテストを実行します。公開入力が変わる場合は Git と Docker Hub のタグが未使用かも確認します。
+
+手動で新規公開する場合も、未使用の `version` または `revision` を含む `main` から `Docker Project Release` を実行します。途中で失敗した公開を再開するときは、元の実行を再実行します。
 
 ## リリースで作られるもの
 
@@ -54,12 +55,12 @@ workflow は次の順序でリリースします。
 1. Worker Image Release Tag と Worker Image Tag が未使用であることを確認する
 2. Base Worker Image を build して Docker Hub に push する
 3. 公開済みの Base Worker Image から Process Worker Image を build して Docker Hub に push する
-4. annotated git tag を作成する
+4. 公開対象のソースコミットを指す annotated Git tag を作成する（採番コミットは作らない）
 5. GitHub Release を作成し、対応する Worker Image の参照を書く
 
 Docker Hub への push には repository secret の `DOCKERHUB_TOKEN` を使います。Docker Hub のユーザー名は `mizucopo` として扱います。
 
-既存の Docker tag や、別 commit を指す既存の Worker Image Release Tag は上書きしません。`main` ブランチ向けの Pull Request では、`Check Worker Image Release` workflow が同じ tag を事前に確認します。いずれかの tag が既に存在する場合、その Pull Request は merge 前に失敗します。
+既存の Docker tag と Git tag は上書きしません。途中まで公開済みの場合は、同じソースコミットに紐づくイメージだけを再利用し、不足分から再開します。
 
 ## タグ計算
 
@@ -71,7 +72,15 @@ PROCESS_IMAGE_TAG="$(cat version)-process"
 
 `revision` が空でない場合は、それぞれの末尾に `-${revision}` を付けます。
 
-## 手動ビルド
+## ローカル検証
+
+共通の PR 品質チェックは、イメージを公開せずローカルでも実行できます（Python 3.14、Docker Buildx、ShellCheck が必要です）。
+
+```sh
+IMAGE_REPOSITORY=mizucopo/prefect-worker python3.14 .github/scripts/docker-image-pipeline.py quality
+```
+
+## 手動ビルドの例
 
 イメージタグ用の変数を設定します。
 
@@ -97,12 +106,6 @@ docker build \
   -f images/base/Dockerfile .
 ```
 
-Base Worker Image を push します。
-
-```sh
-docker push "${IMAGE_REPOSITORY}:${BASE_IMAGE_TAG}"
-```
-
 Base Worker Image では、コンテナ内で `gzip` を PATH から直接実行できます。
 
 また、PostgreSQL 16/17/18 のクライアントツールを versioned path から実行できます。複数 version を同居させるため、PostgreSQL クライアントを使う Flow では次のパスを指定します。
@@ -113,7 +116,7 @@ Base Worker Image では、コンテナ内で `gzip` を PATH から直接実行
 | 17 | `/usr/lib/postgresql/17/bin/psql` | `/usr/lib/postgresql/17/bin/pg_dumpall` | `/usr/lib/postgresql/17/bin/pg_dump` |
 | 18 | `/usr/lib/postgresql/18/bin/psql` | `/usr/lib/postgresql/18/bin/pg_dumpall` | `/usr/lib/postgresql/18/bin/pg_dump` |
 
-公開済みの Base Worker Image から Process Worker Image をビルドします。
+直前にビルドした Base Worker Image から Process Worker Image をビルドします。
 
 ```sh
 docker build \
@@ -122,11 +125,7 @@ docker build \
   -f images/process/Dockerfile .
 ```
 
-Process Worker Image を push します。
-
-```sh
-docker push "${IMAGE_REPOSITORY}:${PROCESS_IMAGE_TAG}"
-```
+公開する場合は上記の共通 release workflow を使います。
 
 ## Compose
 
