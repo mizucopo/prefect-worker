@@ -20,37 +20,28 @@ _Avoid_: Pool Image
 The Docker Hub repository `mizucopo/prefect-worker`, used as the shared publishing location for Worker Images managed by this repository.
 _Avoid_: image destination, registry
 
-**Base Worker Image**:
-The shared parent image for Worker Images in this repository.
-_Avoid_: base, common image
-
 **Upstream Prefect Image Tag**:
-The Prefect-provided Docker image tag used as the parent image for the Base Worker Image.
+The full Prefect-provided Docker image tag used as the parent of the Worker Image, including its Python variant.
 _Avoid_: version
 
 **Worker Image Tag**:
-A Docker tag for a Worker Image that starts with the Upstream Prefect Image Tag without an additional repository-local product prefix, and ends with Worker Image-specific qualifiers such as the image variant and optional revision.
+A fixed Docker tag made from the Upstream Prefect Image Tag and, when assigned, an automatic Worker Image Revision. The moving `latest` alias points to the latest verified stable publication.
 _Avoid_: version tag, custom tag
 
 **Initial Worker Image Tag**:
-A Worker Image Tag without a Worker Image Revision, used for the first publication of a Worker Image for a given Upstream Prefect Image Tag and image variant.
+The Worker Image Tag for the first publication of an Upstream Prefect Image Tag, provided the tag is available.
 _Avoid_: latest, unversioned tag
 
 **Worker Image Revision**:
-An optional Worker Image Tag suffix used only when republishing a Worker Image from this repository for the same Upstream Prefect Image Tag and image variant.
+The automatically assigned `rN` suffix for a new publication under the same Upstream Prefect Image Tag or when the initial tag is already occupied.
 _Avoid_: patch version, Prefect version
 
 **Worker Image Release**:
-The publication of the Base Worker Image and Process Worker Image for one Upstream Prefect Image Tag and optional Worker Image Revision.
+The publication of one Worker Image for a given Upstream Prefect Image Tag and its assigned Worker Image Revision.
 _Avoid_: Docker release, version release
 
 **Worker Image Release Tag**:
-A git tag that marks the repository commit for a specific Upstream Prefect Image Tag and optional Worker Image Revision, using the same tag base as the Worker Image Tags.
-_Avoid_: version tag, image tag
-
-**Process Worker Image**:
-The Worker Image that extends the corresponding Base Worker Image with Docker CLI access for Wrapper Flows.
-_Avoid_: Docker Worker Image
+A Git tag that marks the numbered commit for a Worker Image Release and matches its Worker Image Tag.
 
 **Role Image**:
 A Docker image managed outside this repository that contains an existing containerized batch workload to be scheduled by Prefect. It does not contain Prefect flow definitions or depend on Prefect.

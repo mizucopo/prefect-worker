@@ -210,20 +210,17 @@ def github_read(path):
         raise PipelineError(str(exc)) from None
 
 
-def github_release(tag: str) -> dict | None:
+def github_release(tag: str, *, allow_draft: bool = False) -> dict | None:
     release = github_read(f"/releases/tags/{parse.quote(tag, safe='')}")
     if release is not None and (
         release.get("tag_name") != tag
         or type(release.get("id")) is not int
         or release["id"] <= 0
-        or release.get("draft") is not False
+        or type(release.get("draft")) is not bool
+        or (release["draft"] and not allow_draft)
     ):
         raise PipelineError(f"Unexpected existing GitHub Release state for {tag}")
     return release
-
-
-def github_release_exists(tag: str) -> bool:
-    return github_release(tag) is not None
 
 
 def docker_login() -> None:
@@ -305,7 +302,7 @@ def publish_images(plan, states, publish):
         refs[name] = ref
 
 
-def release(plan: dict, *, is_prerelease: bool) -> None:
+def release(plan: dict, *, is_prerelease: bool, spec, version) -> None:
     if required_env("GITHUB_REF") != "refs/heads/main":
         raise PipelineError("Docker project releases must run from main")
     tag = plan["release_tag"]
@@ -313,22 +310,21 @@ def release(plan: dict, *, is_prerelease: bool) -> None:
     tag_commit = local_tag_commit(tag)
     if tag_commit != commit:
         raise PipelineError(f"Git tag {tag} points to {tag_commit}, not {commit}")
-    release_exists = github_release_exists(tag)
-    if release_exists and tag_commit is None:
-        raise PipelineError("GitHub Release exists without the matching Git tag")
+    existing_release = github_release(tag, allow_draft=True)
     states = {
         image["name"]: image_exists(plan, image["tag"])
         for image in plan["images"]
     }
-    if release_exists and not all(states.values()):
-        raise PipelineError(
-            "Published release is missing images; refusing to change it"
-        )
-    publish_images(
-        plan, states, lambda name, ref, _refs: hook("publish", plan, name, ref)
-    )
-    if not release_exists:
-        notes = hook("notes", plan, capture=True)
+    if existing_release is not None and not all(states.values()):
+        state = "Draft" if existing_release["draft"] else "Published"
+        raise PipelineError(f"{state} release is missing images; refusing to change it")
+    def publish(name, ref, refs):
+        docker_build(spec["images"][name], version, refs, ref, publish=True)
+        command("docker", "push", ref, env=project_env())
+
+    publish_images(plan, states, publish)
+    if existing_release is None:
+        notes = source_notes(plan, spec)
         if not notes.strip():
             raise PipelineError("Project release notes must not be empty")
         with tempfile.TemporaryDirectory() as directory:
@@ -345,6 +341,8 @@ def release(plan: dict, *, is_prerelease: bool) -> None:
                     "RELEASE_DRAFT": "true",
                 },
             )
+    else:
+        output("release_id", str(existing_release["id"]))
     latest = plan["latest_image"]
     if latest is None or is_prerelease:
         output("promote_latest", "false")
@@ -354,109 +352,6 @@ def release(plan: dict, *, is_prerelease: bool) -> None:
 
 BUILD_SPEC = Path(".github/docker-project-build.json")
 BUILD_ARG = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
-SHA_PATTERN = re.compile(r"[0-9a-f]{40}\Z")
-UPSTREAM_TAG = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\Z")
-
-
-def source_policy():
-    controller = release_controller()
-    git = controller.Git()
-    tree = git.text("rev-parse", "HEAD").strip()
-    policy = controller.policy_at(git, tree)
-    if policy["publication"].get("tag_source_commit") is not True:
-        raise PipelineError("Declarative publication is not configured")
-    return git, tree, policy
-
-
-def authored_value(git, tree, path, *, optional=False):
-    blob = git.blob(tree, path, optional=optional)
-    if blob is None:
-        return ""
-    try:
-        value = blob.decode().rstrip("\n")
-    except UnicodeDecodeError as exc:
-        raise PipelineError(f"Invalid UTF-8 in {path}") from exc
-    if "\n" in value or "\r" in value:
-        raise PipelineError(f"{path} must contain one line")
-    return value.strip()
-
-
-def version_forbidden_prefix():
-    data = json.loads(BUILD_SPEC.read_text())
-    if not isinstance(data, dict):
-        raise PipelineError("Invalid image build declaration")
-    prefix = data.get("version_forbidden_prefix", "")
-    if prefix != "" and not string_value(prefix):
-        raise PipelineError("Invalid forbidden upstream version prefix")
-    return prefix
-
-
-def source_publication(controller, git, tree, policy):
-    version = authored_value(git, tree, policy["version"]["sources"][0]["path"])
-    prefix = version_forbidden_prefix()
-    if not UPSTREAM_TAG.fullmatch(version) or version == "latest" or (
-        prefix and version.startswith(prefix)
-    ):
-        raise PipelineError("Invalid upstream image tag in version")
-    revision = authored_value(
-        git, tree, policy["version"]["revision_path"], optional=True
-    ) or None
-    try:
-        return version, controller.publication(policy, version, revision)
-    except controller.PreparationError as exc:
-        raise PipelineError(str(exc)) from exc
-
-
-def source_plan(publication):
-    plan = validate_plan(publication_plan(publication))
-    if plan["latest_image"] is not None:
-        raise PipelineError("Authored source releases do not promote Latest")
-    return plan
-
-
-def checked_sha(value, name):
-    if not SHA_PATTERN.fullmatch(value):
-        raise PipelineError(f"{name} must be a complete commit SHA")
-    return value
-
-
-def release_inputs_changed(git, paths, before, after, *, from_pr):
-    checked_sha(before, "Before")
-    checked_sha(after, "After")
-    if before == "0" * 40:
-        raise PipelineError("New release branch requires manual dispatch")
-    base = git.text("merge-base", before, after) if from_pr else before
-    # In the adoption commit the generated build declaration replaces old
-    # workflows, not product code. Future declaration edits affect publication.
-    active = [
-        path for path in paths
-        if path != BUILD_SPEC.as_posix() or git.blob(base, path, optional=True)
-    ]
-    return bool(git.command("diff", "--name-only", "-z", base, after, "--", *(
-        f":(literal){path}" for path in active
-    )))
-
-
-def check_tags():
-    git, tree, policy = source_policy()
-    paths = policy["publication"]["release_paths"]
-    if not release_inputs_changed(
-        git, paths, required_env("PR_BASE_SHA"), required_env("PR_HEAD_SHA"),
-        from_pr=True,
-    ):
-        report(["No release inputs changed; skipping duplicate tag checks."])
-        return
-    _, publication = source_publication(release_controller(), git, tree, policy)
-    plan = source_plan(publication)
-    tag = parse.quote(plan["release_tag"], safe="")
-    ref = github_read(f"/git/ref/tags/{tag}")
-    if ref is not None or any(image_exists(plan, image["tag"]) for image in plan["images"]):
-        raise PipelineError("A Git or Docker image tag already exists; use an unused revision")
-    report(["Available release tags:", plan["release_tag"], *(
-        f"{plan['image_repository']}:{image['tag']}" for image in plan["images"]
-    )])
-
-
 def build_path(value, *, directory=False):
     if not isinstance(value, str) or not (
         value == "." and directory
@@ -486,6 +381,8 @@ def read_build_spec(plan):
     spec = json.loads(BUILD_SPEC.read_text())
     if not isinstance(spec, dict) or set(spec) - {"images", "notes", "shellcheck", "version_forbidden_prefix", "verify_script"}:
         raise PipelineError("Unexpected fields in the image build declaration")
+    if "version_forbidden_prefix" in spec:
+        raise PipelineError("version_forbidden_prefix is only used by authored releases")
     if "verify_script" in spec:
         script = build_path(spec["verify_script"])
         if not script.endswith(".sh") or script not in plan["release_paths"]:
@@ -605,90 +502,10 @@ def source_notes(plan, spec):
     return "\n".join(group)
 
 
-def source_release_exists(tag):
-    release = github_release(tag)
-    if release is None:
-        return False
-    if release.get("prerelease") is not False:
-        raise PipelineError(f"Unexpected existing GitHub Release state for {tag}")
-    return True
-
-
-def source_release(plan, version, spec, tree):
-    if required_env("GITHUB_REF") != "refs/heads/main":
-        raise PipelineError("Docker project releases must run from main")
-    commit = checked_sha(required_env("RELEASE_SHA"), "Publication source")
-    if tree != commit:
-        raise PipelineError("Publication must use the exact checked-out source commit")
-    tag = plan["release_tag"]
-    tag_commit = local_tag_commit(tag)
-    if tag_commit is not None and tag_commit != commit:
-        raise PipelineError(f"Git tag {tag} points to a different commit")
-    exists = source_release_exists(tag)
-    if tag_commit is None and exists:
-        raise PipelineError(f"Release {tag} exists without its Git tag")
-    states = {i["name"]: image_exists(plan, i["tag"]) for i in plan["images"]}
-    if tag_commit is not None and not all(states.values()):
-        raise PipelineError("A tagged release is missing one or more immutable images")
-    if exists:
-        # A complete historical release (including pre-migration releases)
-        # must not be republished or rewritten.
-        report([f"Release {tag} already exists for this commit."])
-        return
-    if tag_commit is None:
-        def publish(name, ref, refs):
-            docker_build(spec["images"][name], version, refs, ref, publish=True)
-            command("docker", "push", ref, env=project_env())
-
-        publish_images(plan, states, publish)
-        # Reserve the Git tag only once both immutable images are available.
-        # The completed tag always names the original source, not a new main commit.
-        command("git", "-c", "user.name=github-actions[bot]", "-c",
-                "user.email=41898282+github-actions[bot]@users.noreply.github.com",
-                "tag", "-a", "-m", f"Release {tag}", tag, commit)
-        command("git", "push", "origin", f"refs/tags/{tag}")
-    # Markers can be cleared once the immutable Git tag binds the artifacts,
-    # including on a rerun after the tag was pushed but creation did not finish.
-    for image in plan["images"]:
-        command("bash", str(OWNER), "remove", image["tag"])
-    with tempfile.TemporaryDirectory() as directory:
-        notes_file = Path(directory) / "release-notes.md"
-        controller = release_controller()
-        gh = controller.GitHub()
-        notes_file.write_text(
-            controller.release_notes(
-                controller.Git(), gh,
-                {"release_tag": tag, "is_prerelease": False},
-                gh.pages("/releases"), source_notes(plan, spec),
-            ),
-            encoding="utf-8",
-        )
-        command("gh", "release", "create", tag, "--verify-tag", "--latest=false",
-                "--title", f"Release {tag}", "--notes-file", str(notes_file))
-
-
 def main() -> None:
-    if len(sys.argv) != 2 or sys.argv[1] not in {"quality", "release", "check-tags", "release-source"}:
-        raise PipelineError("Usage: docker-image-pipeline.py {quality|release|check-tags|release-source}")
+    if len(sys.argv) != 2 or sys.argv[1] not in {"quality", "release"}:
+        raise PipelineError("Usage: docker-image-pipeline.py {quality|release}")
     action = sys.argv[1]
-    if action == "check-tags":
-        check_tags()
-        return
-    if action == "release-source" or action == "quality":
-        git, tree, policy = source_policy()
-        version, publication = source_publication(release_controller(), git, tree, policy)
-        plan = source_plan(publication)
-        spec = read_build_spec(plan)
-        if action == "quality":
-            source_quality(plan, version, spec)
-        elif os.environ.get("GITHUB_EVENT_NAME") != "push" or release_inputs_changed(
-            git, plan["release_paths"], required_env("SOURCE_BEFORE"), tree,
-            from_pr=False,
-        ):
-            source_release(plan, version, spec, tree)
-        else:
-            report(["No existing release inputs changed; skipping publication."])
-        return
     if action == "release":
         if not os.environ.get("RELEASE_PLAN_OUTPUT"):
             raise PipelineError("Numbered publication data is missing")
@@ -697,10 +514,24 @@ def main() -> None:
         if json.loads(Path(os.environ["RELEASE_PLAN_OUTPUT"]).read_text()) != recorded:
             raise PipelineError("Publication data differs from the numbered commit")
     plan = resolve_plan()
+    spec = read_build_spec(plan)
     if action == "quality":
-        hook("quality", plan)
+        if os.environ.get("RELEASE_PLAN_OUTPUT"):
+            # Use the same validated numbered checkout as the publication step.
+            numbering = release_controller()
+            recorded = numbering.checkout_plan(numbering.Git())
+            if json.loads(Path(os.environ["RELEASE_PLAN_OUTPUT"]).read_text()) != recorded:
+                raise PipelineError("Publication data differs from the numbered commit")
+            version = recorded["generated_version"]
+        else:
+            numbering = release_controller()
+            git = numbering.Git()
+            tree = git.text("rev-parse", "HEAD")
+            version = numbering.read_version(git, tree, numbering.policy_at(git, tree))
+        source_quality(plan, version, spec)
     else:
-        release(plan, is_prerelease=recorded["publication"]["is_prerelease"])
+        release(plan, is_prerelease=recorded["publication"]["is_prerelease"],
+                spec=spec, version=recorded["generated_version"])
 
 
 

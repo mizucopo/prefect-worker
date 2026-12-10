@@ -8,7 +8,7 @@
 
 ### upstream-revision
 
-この構成は上流 version・revision を commit で指定し、main の公開入力変更、または main 指定の手動実行で公開します。分類ラベルや自動増分は使いません。既存タグを上書きせず、配布内容が変わる場合は未使用の revision を指定してください。
+新しい squash-merged PR を分類ラベルなしで採番します。この構成の自動起動は公開入力に対する main push に限定し、main 指定の手動実行も保持します。上流 version を保ち、同じ上流版では revision を進め、新しい上流版では r0 から始めます。
 
 ### SemVer・Chrome
 

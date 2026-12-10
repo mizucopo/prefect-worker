@@ -1,25 +1,33 @@
-_commit: 74571ef
+_commit: e3d2436
 _src_path: git@github.com:mizucopo/repo-template.git
 author_email: mizu.copo@gmail.com
 author_name: みず
 docker_build_context_rules: []
 docker_image_name: prefect-worker
-docker_project_authored_revision: true
 docker_project_build:
     images:
-        base:
+        extended:
             args:
                 PREFECT_IMAGE_TAG:
                     version: true
             check: true
-            dockerfile: images/base/Dockerfile
+            dockerfile: Dockerfile
             dockerfile_contains:
             - https://apt.postgresql.org/pub/repos/apt
             - https://www.postgresql.org/media/keys/ACCC4CF8.asc
             - postgresql-client-16
             - postgresql-client-17
             - postgresql-client-18
+            platform: linux/amd64
             smoke:
+            -   - docker
+                - --version
+            -   - prefect
+                - worker
+                - start
+                - --help
+            -   - gzip
+                - --version
             -   - test
                 - -x
                 - /usr/lib/postgresql/16/bin/psql
@@ -47,29 +55,18 @@ docker_project_build:
             -   - test
                 - -x
                 - /usr/lib/postgresql/18/bin/pg_dumpall
-        process:
-            args:
-                BASE_IMAGE:
-                    image: base
-            dockerfile: images/process/Dockerfile
-            smoke:
-            -   - docker
-                - --version
     notes:
-        heading: Worker Images
-        introduction: この GitHub Release に対応する Worker Image です。
         labels:
-            base: Base Worker Image
-            process: Process Worker Image
+            extended: Worker Image
     shellcheck: true
-    version_forbidden_prefix: prefect-
 docker_project_filter_release_push: true
+docker_project_initial_revision_zero: true
 docker_project_login_username: mizucopo
-docker_project_release_layout: base-process
+docker_project_release_layout: single
 docker_project_release_paths:
-- images/base/Dockerfile
-- images/process/Dockerfile
+- Dockerfile
 docker_project_revision_path: revision
+docker_project_upstream_version_format: semver-python
 docker_project_version_scheme: upstream-revision
 docker_registry: mizucopo
 docker_release_classification_job: release-classification
