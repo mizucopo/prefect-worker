@@ -41,15 +41,16 @@
 | `docker_registry` | `mizucopo` | 正しい。Docker Hub のnamespaceおよびログインユーザーと一致する |
 | `use_aws_ecr` | `false` | 正しい。配布先は AWS ECR ではなく Docker Hub |
 | `use_chrome_extension` | `false` | 正しい。Chrome Extension のsource、package、buildは存在しない |
-| `use_docker` | `true` | 正しい。このリポジトリの主要成果物は2種類の Docker image |
+| `use_docker` | `true` | 正しい。このリポジトリの主要成果物は単一の Worker Image |
 | `use_dependabot_docker` | `false` | 正しい。Dockerfileの `FROM` imageをbuild `ARG` で指定しており、Docker Dependabotの更新対象にならない |
 | `use_dependabot_github_actions` | `true` | 正しい。共通 GitHub Actions の pin 更新を監視する |
-| `use_gh_actions_docker_quality` | `false` | 正しい。単一イメージ用は使わず、複数イメージ用の共通パイプラインで検査する |
-| `use_gh_actions_docker_release` | `false` | 正しい。単一イメージ用は使わず、複数イメージ用の共通パイプラインで公開する |
-| `use_gh_actions_docker_project_pipeline` | `true` | 共通パイプラインで重複検査、Base/Process のビルドと検証、自動公開を行う |
+| `use_gh_actions_docker_quality` | `false` | 正しい。共通の Docker Project Pipeline を使って検査する |
+| `use_gh_actions_docker_release` | `false` | 正しい。共通の Docker Project Pipeline を使って公開する |
+| `use_gh_actions_docker_project_pipeline` | `true` | 共通パイプラインで単一イメージのビルド、検証、自動公開を行う |
 | `docker_project_version_scheme` | `upstream-revision` | `version` は Upstream Prefect Image Tag |
-| `docker_project_release_layout` | `base-process` | Base を先にビルド・公開し、そのイメージを Process の親に使う |
-| `docker_project_authored_revision` | `true` | `revision` は必要なときだけコミットで指定。ワークフローから main を更新しない |
+| `docker_project_release_layout` | `single` | Process Work Pool 用のイメージを一つ公開する |
+| `docker_project_upstream_version_format` | `semver-python` | Python バリアントを含む親イメージのタグを維持する |
+| `docker_project_initial_revision_zero` | `true` | 初回は無サフィックスを検査し、占有されていれば次の未使用改訂へ進む |
 | `docker_project_filter_release_push` | `true` | main への push は公開入力が変わるときだけ公開する |
 | `docker_project_build` | `.copier-answers.yml` を参照 | Dockerfile、ビルド引数、スモークテスト、リリース本文を宣言し、共通処理から使う |
 | `use_repo_template_policy` | `true` | 共通設定と workflow の逸脱を PR で検査する。このリポジトリにワークフロー例外はない |
@@ -63,7 +64,7 @@
 
 無効なruntimeや配布機能にだけ表示される条件付き質問は、回答ファイルへ推測で追加しません。現在は `python_version`、`rust_version`、`node_version`、Chrome Extension/Tauriの各設定、AWS account/region、Chrome Extension release設定が対象外です。
 
-Dockerfile と製品固有のシェルテストはこのリポジトリで管理します。公開の順序やタグの検査は共通パイプラインに任せます。Python を実行するのは共通 CI の内部のみで、このリポジトリの製品ランタイム設定は変更しません。
+Dockerfile と製品固有の検証項目はこのリポジトリで管理します。公開の順序やタグの検査は共通パイプラインに任せます。Python を実行するのは共通 CI の内部のみで、このリポジトリの製品ランタイム設定は変更しません。
 
 ## 共通ポリシーの強制範囲
 
@@ -85,10 +86,10 @@ Docker利用とDocker Dependabot監視を分離する共通変更は、[`repo-te
 
 独立したGitHub Actions監視は、[`repo-template` Issue #40](https://github.com/mizucopo/repo-template/issues/40) とPR #61で共通化されました。このリポジトリは `use_dependabot_github_actions: true` を記録し、action pin の変更だけでは公開されません。
 
-Git/Docker Hub の重複検査、Base → Process の品質検査、変更時の自動公開は [repo-template #242](https://github.com/mizucopo/repo-template/pull/242) の共通版に切り替えました。独自ワークフロー3本と対応するポリシー例外はありません。[Docker Project Pipeline の仕様](docker-project-pipeline.md) を参照してください。
+既存の公開処理は [repo-template #242](https://github.com/mizucopo/repo-template/pull/242) で共通パイプラインに移行しました。現在は同じパイプラインの単一イメージ構成でビルド、検証、採番、公開を行います。[Docker Project Pipeline の仕様](docker-project-pipeline.md) を参照してください。
 
 ### このリポジトリに残す製品固有の内容
 
-- `version` は Upstream Prefect Image Tag、`revision` は同じ親イメージを再公開するときだけ指定する Worker Image Revision。
-- `images/` の Dockerfile と PostgreSQL クライアントの検証。イメージのビルド引数、依存順序、検証コマンドは Copier の回答に記載する。
+- `version` は Python バリアント付きの Upstream Prefect Image Tag です。`revision` は公開ワークフローが自動採番時に記録します。
+- ルートの `Dockerfile` と Worker Image の検証項目を管理します。ビルド引数とスモークテストは Copier の回答に記載します。
 - README と CONTEXT に記載したプロジェクトの仕様や利用方法。

@@ -1,114 +1,51 @@
 # prefect-worker
 
-Prefect の Process Work Pool 向け Worker Image をビルドし、Docker Hub に公開するためのリポジトリです。
+Prefect の Process Work Pool 向け Worker Image を Docker Hub の `mizucopo/prefect-worker` に公開します。Worker Image には、Prefect 公式イメージに加えて Docker CLI、gzip、PostgreSQL 16・17・18 のクライアントツールが含まれます。
 
-## 管理するもの
+## 公開タグ
 
-このリポジトリは、次の Worker Image を Docker Hub の `mizucopo/prefect-worker` に公開します。
+GitHub Release に記載された固定タグを使います。Git タグ、GitHub Release のイメージ参照、Docker Hub の固定タグは同じ公開版を指します。
 
-- Base Worker Image: Prefect 公式イメージを親にし、`gzip` コマンドと PostgreSQL 16/17/18 のクライアントツールを実行できる共通イメージ
-- Process Worker Image: Base Worker Image に Docker CLI を追加した Process Work Pool 向けイメージ
+| 公開 | Docker Hub のタグ例 |
+| --- | --- |
+| 上流版の初回 | `3.9.6-python3.14` |
+| 同じ上流版の改訂 | `3.9.6-python3.14-r1`、`3.9.6-python3.14-r2` |
+| 検証済みの最新安定版 | `latest` |
 
-Worker Image Tag は Upstream Prefect Image Tag、Worker Image の種類、必要に応じて Worker Image Revision から作ります。利用する親イメージと種類を明示し、修正版への切り替えを選べるよう、`latest` タグは公開しません。
-
-Copier の回答値、テンプレートとの差分、安全な更新手順は [Copier運用](docs/copier.md) に記録しています。
+`3.9.6-python3.14` の Git タグは旧方式で公開済みです。この上流版を単一イメージに移行するときは、`3.9.6-python3.14-r1` 以降の未使用タグをワークフローが選びます。公開済みの固定タグは上書きせず、過去の `-base` と `-process` タグも保持します。
 
 ## リリースする
 
-通常の Worker Image Release では、`version` に Upstream Prefect Image Tag を書き、`revision` は空にします。
+上流版を更新する PR では、`version` に Prefect 公式イメージのタグを Python バリアントまで含めて記載します。同じ上流版の修正では、ワークフローが次の改訂を採番します。PR のリリース分類ラベルは不要です。
 
-以下の手順や設定例をコピーして使う場合は、`x.y.z` を対象の Prefect バージョン、`X.Y` をその Upstream Prefect Image Tag の Python バージョンに置き換えてください。
+`version`、`Dockerfile` などの公開入力を変更した PR を `main` に squash merge すると、[Docker Project Release](.github/workflows/docker-project-release.yml) が採番、ビルド、検証、公開を実行します。公開が中断した場合は元の実行を再実行します。ワークフローは検証が完了した安定版だけを `latest` に昇格し、古い実行の再開時も新しい `latest` を保持します。
 
-```sh
-printf "x.y.z-pythonX.Y\n" > version
-: > revision
-```
+## 固定タグの移行
 
-`version` には `prefect-` prefix を付けません。
+1. 単一イメージの GitHub Release が公開されたら、本文に記載された固定タグを取得します。対象のホストでイメージを pull し、Process Work Pool への接続と代表的な Flow の実行を確認します。
+2. 配布先の Compose や構成管理にある Worker Image の指定を、確認済みの固定タグへ更新します。サービス名、Work Pool、起動コマンドとマウントは既存の設定を使います。
+3. 設定を適用して Worker を再作成し、接続と Flow 実行を確認します。不具合があれば、直前の `-process` 固定タグに戻して再適用します。
 
-同じ Upstream Prefect Image Tag と Worker Image の種類に対して修正版を再公開する場合だけ、`revision` に `r1`、`r2` のような Worker Image Revision を書きます。
-
-```sh
-printf "r1\n" > revision
-```
-
-`main` ブランチで `version`、`revision`、`images/base/Dockerfile`、`images/process/Dockerfile`、または [.github/docker-project-build.json](.github/docker-project-build.json) の既存内容が変更されると、共通の `Docker Project Release` が Worker Image を自動公開します。共通設定の初回追加や、workflow・文書のみの更新では公開しません。
-
-open 状態の `main` 向け Pull Request では、`Docker Project Quality Checks` がビルドとスモークテストを実行します。公開入力が変わる場合は Git と Docker Hub のタグが未使用かも確認します。
-
-手動で新規公開する場合も、未使用の `version` または `revision` を含む `main` から `Docker Project Release` を実行します。途中で失敗した公開を再開するときは、元の実行を再実行します。
-
-## リリースで作られるもの
-
-`version` が `x.y.z-pythonX.Y`、`revision` が空の場合、workflow は次の名前を使います。
-
-| 種類 | 名前 |
-| --- | --- |
-| Worker Image Release Tag | `x.y.z-pythonX.Y` |
-| Base Worker Image | `mizucopo/prefect-worker:x.y.z-pythonX.Y-base` |
-| Process Worker Image | `mizucopo/prefect-worker:x.y.z-pythonX.Y-process` |
-
-`revision` が `r1` の場合は、それぞれの末尾に `-r1` を付けます。
-
-workflow は次の順序でリリースします。
-
-1. Worker Image Release Tag と Worker Image Tag が未使用であることを確認する
-2. Base Worker Image を build して Docker Hub に push する
-3. 公開済みの Base Worker Image から Process Worker Image を build して Docker Hub に push する
-4. 公開対象のソースコミットを指す annotated Git tag を作成する（採番コミットは作らない）
-5. GitHub Release を作成し、対応する Worker Image の参照を書く
-
-Docker Hub への push には repository secret の `DOCKERHUB_TOKEN` を使います。Docker Hub のユーザー名は `mizucopo` として扱います。
-
-既存の Docker tag と Git tag は上書きしません。途中まで公開済みの場合は、同じソースコミットに紐づくイメージだけを再利用し、不足分から再開します。
-
-## タグ計算
-
-```sh
-RELEASE_TAG="$(cat version)"
-BASE_IMAGE_TAG="$(cat version)-base"
-PROCESS_IMAGE_TAG="$(cat version)-process"
-```
-
-`revision` が空でない場合は、それぞれの末尾に `-${revision}` を付けます。
+Release 名から `-process` を組み立てる更新処理は、Release に記載された固定タグを扱えるようにしてから再開します。上流版の更新処理が旧 Dockerfile や手書きの `revision` を参照する場合は、ルートの `Dockerfile` と `version` を使うように変更します。対応までの上流版更新は `version` の PR で行えます。
 
 ## ローカル検証
 
-共通の PR 品質チェックは、イメージを公開せずローカルでも実行できます（Python 3.14、Docker Buildx、ShellCheck が必要です）。
+Python 3.14、Docker Buildx、ShellCheck を用意して、共通の Docker 品質チェックを実行します。
 
 ```sh
 IMAGE_REPOSITORY=mizucopo/prefect-worker python3.14 .github/scripts/docker-image-pipeline.py quality
 ```
 
-## 手動ビルドの例
-
-イメージタグ用の変数を設定します。
+手元でイメージをビルドする場合は、次のように上流タグを渡します。
 
 ```sh
-IMAGE_REPOSITORY="mizucopo/prefect-worker"
-PREFECT_IMAGE_TAG="$(cat version)"
-REVISION="$(cat revision)"
+docker build --platform linux/amd64 \
+  --build-arg PREFECT_IMAGE_TAG="$(cat version)" -t prefect-worker:local .
 ```
 
-イメージタグを計算します。
+## PostgreSQL クライアント
 
-```sh
-BASE_IMAGE_TAG="${PREFECT_IMAGE_TAG}-base${REVISION:+-${REVISION}}"
-PROCESS_IMAGE_TAG="${PREFECT_IMAGE_TAG}-process${REVISION:+-${REVISION}}"
-```
-
-最初に Base Worker Image をビルドします。
-
-```sh
-docker build \
-  --build-arg PREFECT_IMAGE_TAG="${PREFECT_IMAGE_TAG}" \
-  -t "${IMAGE_REPOSITORY}:${BASE_IMAGE_TAG}" \
-  -f images/base/Dockerfile .
-```
-
-Base Worker Image では、コンテナ内で `gzip` を PATH から直接実行できます。
-
-また、PostgreSQL 16/17/18 のクライアントツールを versioned path から実行できます。複数 version を同居させるため、PostgreSQL クライアントを使う Flow では次のパスを指定します。
+複数のバージョンを同居させるため、Flow では対象バージョンの実行ファイルを指定します。
 
 | PostgreSQL | `psql` | `pg_dumpall` | `pg_dump` |
 | --- | --- | --- | --- |
@@ -116,24 +53,13 @@ Base Worker Image では、コンテナ内で `gzip` を PATH から直接実行
 | 17 | `/usr/lib/postgresql/17/bin/psql` | `/usr/lib/postgresql/17/bin/pg_dumpall` | `/usr/lib/postgresql/17/bin/pg_dump` |
 | 18 | `/usr/lib/postgresql/18/bin/psql` | `/usr/lib/postgresql/18/bin/pg_dumpall` | `/usr/lib/postgresql/18/bin/pg_dump` |
 
-直前にビルドした Base Worker Image から Process Worker Image をビルドします。
-
-```sh
-docker build \
-  --build-arg BASE_IMAGE="${IMAGE_REPOSITORY}:${BASE_IMAGE_TAG}" \
-  -t "${IMAGE_REPOSITORY}:${PROCESS_IMAGE_TAG}" \
-  -f images/process/Dockerfile .
-```
-
-公開する場合は上記の共通 release workflow を使います。
-
 ## Compose
 
-公開済みの Process Worker Image を使い、Host Docker Daemon の Docker socket をマウントします。
+公開済みの Worker Image を固定タグで指定し、Host Docker Daemon の Docker socket をマウントします。イメージのタグは実際に公開された固定タグに置き換えてください。
 
 ```yaml
 prefect-process-worker:
-  image: "mizucopo/prefect-worker:x.y.z-pythonX.Y-process"
+  image: "mizucopo/prefect-worker:3.9.6-python3.14-r1"
   restart: unless-stopped
   container_name: prefect-process-worker
   networks:
@@ -149,3 +75,5 @@ prefect-process-worker:
   working_dir: /app/flows
   command: sh -c "uv sync --frozen --no-dev && . .venv/bin/activate && prefect worker start --pool process-pool --type process"
 ```
+
+Copier の設定と更新手順は [Copier運用](docs/copier.md) を参照してください。
