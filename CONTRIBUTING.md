@@ -4,15 +4,7 @@
 
 ## リリース分類
 
-`.github/release.json` の `version.scheme` に従って公開を判断します。
-
-### upstream-revision
-
-新しい squash-merged PR を分類ラベルなしで採番します。この構成の自動起動は公開入力に対する main push に限定し、main 指定の手動実行も保持します。上流 version を保ち、同じ上流版では revision を進め、新しい上流版では r0 から始めます。
-
-### SemVer・Chrome
-
-以下の分類ラベルによる運用は SemVer・Chrome 方式に適用します。
+SemVer・Chrome・upstream-revision は同じ分類ラベルで公開の可否を判断します。採番には `.github/release.json` の `version.scheme` を使います。
 
 PR の事前分類チェックは open の PR のみを対象とし、close・merge 後の編集やラベル変更では実行しません。待機中に PR が終了した場合も分類をスキップします。main の採番・公開では、引き続き最新のマージ済み PR の分類を使用します。
 
@@ -29,5 +21,7 @@ PR の事前分類チェックは open の PR のみを対象とし、close・me
 `release:*` がない PR は分類チェックを成功扱いでスキップし、通常のテスト・lint は実行します。main 上の最新のマージ済み PR に分類ラベルがなければ、採番・タグ発行・ビルド・公開も成功扱いでスキップします。過去の PR のラベルを探したり集計したりしません。ラベルなしで取り込んだ変更は、次のラベル付き PR による現在の main 全体の公開に含めます。
 
 ラベルを変更できない投稿者は、PR 本文に希望する分類と理由、または公開を希望しないことを記載してください。メンテナーはこの文書と実差分を確認し、公開する場合に対応するラベルを付けます。希望する分類を本文に書いただけでは公開を有効にしません。
+
+upstream-revision では、上流 version を保持して同じ上流 version の revision を進め、新しい上流 version では r0 から始めます。`publication.release_paths` は公開計画の入力を指定します。
 
 採番・公開の設定と復旧手順は [docs/release.md](docs/release.md) を参照してください。

@@ -18,4 +18,4 @@ IMAGE_REPOSITORY=mizucopo/prefect-worker python3.14 .github/scripts/docker-image
 
 公開はテンプレートの `Docker Project Release` に任せます。Dockerfile、引数、製品固有の検証は `.copier-answers.yml` の `docker_project_build` に記述し、共通ワークフローや公開プログラムは Copier で生成します。
 
-`version` は Python バリアント付きの Upstream Prefect Image Tag です。同じ上流版の改訂番号は自動採番されます。公開入力を変更した squash merge が通常の公開対象で、分類ラベルは不要です。
+`version` は Python バリアント付きの Upstream Prefect Image Tag です。同じ上流版の改訂番号は自動採番されます。公開の可否と分類は `CONTRIBUTING.md` に従います。

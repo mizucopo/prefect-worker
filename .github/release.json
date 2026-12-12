@@ -16,7 +16,6 @@
   "publication": {
     "release_tag": "{version}{revision_suffix}",
     "github_release": true,
-    "filter_release_push": true,
     "release_paths": ["version", "revision", "Dockerfile", ".github/docker-project-build.json"],
     "latest_image": "extended",
     "images": [

@@ -16,9 +16,9 @@ GitHub Release に記載された固定タグを使います。Git タグ、GitH
 
 ## リリースする
 
-上流版を更新する PR では、`version` に Prefect 公式イメージのタグを Python バリアントまで含めて記載します。同じ上流版の修正では、ワークフローが次の改訂を採番します。PR のリリース分類ラベルは不要です。
+上流版を更新する PR では、`version` に Prefect 公式イメージのタグを Python バリアントまで含めて記載します。同じ上流版の修正では、ワークフローが次の改訂を採番します。公開する PR には [CONTRIBUTING.md](CONTRIBUTING.md#リリース分類) に従って分類ラベルを付け、理由を本文に記載してください。
 
-`version`、`Dockerfile` などの公開入力を変更した PR を `main` に squash merge すると、[Docker Project Release](.github/workflows/docker-project-release.yml) が採番、ビルド、検証、公開を実行します。公開が中断した場合は元の実行を再実行します。ワークフローは検証が完了した安定版だけを `latest` に昇格し、古い実行の再開時も新しい `latest` を保持します。
+`main` へ最後に squash merge した PR に分類ラベルがあれば、[Docker Project Release](.github/workflows/docker-project-release.yml) が採番、ビルド、検証、公開を実行します。公開が中断した場合は元の実行を再実行します。ワークフローは検証が完了した安定版だけを `latest` に昇格し、古い実行の再開時も新しい `latest` を保持します。
 
 ## 固定タグの移行
 
