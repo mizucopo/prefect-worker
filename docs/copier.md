@@ -37,25 +37,16 @@
 | `use_version_management` | `true` | 新設項目の既定値を採用する。Worker Imageの公開入力として `version` を保持する |
 | `author_name` | `みず` | 正しい。MIT LICENSE の著作者名と一致する |
 | `author_email` | `mizu.copo@gmail.com` | 正しい。リポジトリのcommit作者メールと一致する。このプロジェクトの公開タグの作者は GitHub Actions |
-| `docker_image_name` | `prefect-worker` | 正しい。Worker Imageの公開先として設定した Docker Hub repository `mizucopo/prefect-worker` と一致する |
 | `docker_registry` | `mizucopo` | 正しい。Docker Hub のnamespaceおよびログインユーザーと一致する |
 | `use_aws_ecr` | `false` | 正しい。配布先は AWS ECR ではなく Docker Hub |
 | `use_chrome_extension` | `false` | 正しい。Chrome Extension のsource、package、buildは存在しない |
 | `use_docker` | `true` | 正しい。このリポジトリの主要成果物は単一の Worker Image |
-| `use_dependabot_docker` | `false` | 正しい。Dockerfileの `FROM` imageをbuild `ARG` で指定しており、Docker Dependabotの更新対象にならない |
-| `use_dependabot_github_actions` | `true` | 正しい。共通 GitHub Actions の pin 更新を監視する |
-| `use_gh_actions_docker_quality` | `false` | 正しい。共通の Docker Project Pipeline を使って検査する |
 | `use_gh_actions_docker_release` | `false` | 正しい。共通の Docker Project Pipeline を使って公開する |
-| `use_gh_actions_docker_project_pipeline` | `true` | 共通パイプラインで単一イメージのビルド、検証、自動公開を行う |
+| `use_gh_actions_docker_project_pipeline` | `true` | 共通パイプラインで単一イメージをビルド・検証する。公開条件は [CONTRIBUTING.md](../CONTRIBUTING.md#リリース分類) に従う |
 | `docker_project_version_scheme` | `upstream-revision` | `version` は Upstream Prefect Image Tag |
-| `docker_project_release_layout` | `single` | Process Work Pool 用のイメージを一つ公開する |
 | `docker_project_upstream_version_format` | `semver-python` | Python バリアントを含む親イメージのタグを維持する |
 | `docker_project_initial_revision_zero` | `true` | 初回は無サフィックスを検査し、占有されていれば次の未使用改訂へ進む |
-| `docker_project_filter_release_push` | `true` | main への push は公開入力が変わるときだけ公開する |
 | `docker_project_build` | `.copier-answers.yml` を参照 | Dockerfile、ビルド引数、スモークテスト、リリース本文を宣言し、共通処理から使う |
-| `use_repo_template_policy` | `true` | 共通設定と workflow の逸脱を PR で検査する。このリポジトリにワークフロー例外はない |
-| `repo_template_policy_ruleset_source` | `false` | 個人所有の採用先なので既定ブランチから起動する通知用チェックを使用。組織 Ruleset 用のソースは生成しない |
-| `use_gh_actions_codeql` | `false` | 新設項目の既定値を採用する。CodeQL workflowの生成やGitHub側の設定変更は行わない |
 | `use_gh_actions_release` | `false` | 正しい。GitHub Release は Docker Project Pipeline が作る |
 | `use_mit_license` | `true` | 正しい。MIT LICENSEを使用している |
 | `use_python` | `false` | 正しい。親imageにはPythonが含まれるが、このリポジトリ自体はPython packageやPython toolchainを管理しない |
@@ -68,7 +59,7 @@ Dockerfile と製品固有の検証項目はこのリポジトリで管理しま
 
 ## 共通ポリシーの強制範囲
 
-`repo-template-policy` は、既定ブランチのワークフローを使って差分を通知します。ワークフローが既定ブランチに入った後の PR から動作します。これはマージを強制的に止める GitHub 管理設定ではありません。導入の判断方法は [repo-template の導入手順](https://github.com/mizucopo/repo-template/blob/main/docs/repo-template-policy-trust.md) を参照してください。
+`repo-template-policy-target.yml` は `pull_request_target` で既定ブランチ側の共通検査を実行します。[導入手順](https://github.com/mizucopo/repo-template/blob/main/docs/repo-template-policy-trust.md) に従って、更新後の PR で起動と結果を確認してください。
 
 ## テンプレート差分
 
@@ -78,13 +69,13 @@ Dockerfile と製品固有の検証項目はこのリポジトリで管理しま
 - project固有の検証、release方針、設計文書への案内は、テンプレートが用意する `.codex/project.md` に記録する
 - `.gitignore` は共通のAnsible runtime state除外を採用し、Docker build contextの説明は `docs/docker-build-context.md` を採用する
 - `.copier-answers.yml` は現行schemaの既定値と最新 `_commit` を記録する。更新開始時とPR提出直前に `repo-template/main` を取得し、記録されたrevisionがその先端を指すことを確認する
-- `.github/dependabot.yml` のDocker監視はbuild `ARG` 経由のimageを更新できないため削除し、独立したGitHub Actions監視だけをテンプレートから生成する
+- GitHub Actions の監視設定は `.github/dependabot.yml` の生成結果に従う
 
 ### `repo-template` 側へ汎用化する共通変更
 
-Docker利用とDocker Dependabot監視を分離する共通変更は、[`repo-template` Issue #31](https://github.com/mizucopo/repo-template/issues/31) と [PR #32](https://github.com/mizucopo/repo-template/pull/32) で解消しました。このリポジトリは `use_docker: true` と `use_dependabot_docker: false` を併用し、Docker関連ファイルを維持したまま動作しない監視を生成しません。
+Worker Image は `docker_project_build` のビルド引数で親イメージを指定します。この構成ではテンプレートが Docker の Dependabot 監視を生成しません。
 
-独立したGitHub Actions監視は、[`repo-template` Issue #40](https://github.com/mizucopo/repo-template/issues/40) とPR #61で共通化されました。このリポジトリは `use_dependabot_github_actions: true` を記録し、action pin の変更だけでは公開されません。
+GitHub Actions の監視はテンプレートが生成します。共通 Action のバージョン更新は `repo-template` 側で行い、Copier で取り込みます。
 
 既存の公開処理は [repo-template #242](https://github.com/mizucopo/repo-template/pull/242) で共通パイプラインに移行しました。現在は同じパイプラインの単一イメージ構成でビルド、検証、採番、公開を行います。[Docker Project Pipeline の仕様](docker-project-pipeline.md) を参照してください。
 
