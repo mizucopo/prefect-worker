@@ -1,4 +1,4 @@
-_commit: 6136b31
+_commit: 4afca0b
 _src_path: git@github.com:mizucopo/repo-template.git
 author_email: mizu.copo@gmail.com
 author_name: みず
@@ -58,12 +58,9 @@ docker_project_build:
         labels:
             extended: Worker Image
     shellcheck: true
-docker_project_release_paths:
-- Dockerfile
-docker_project_upstream_version_format: semver-python
-docker_project_version_scheme: upstream-revision
 docker_registry: mizucopo
 docker_release_tag_prefix: ''
+docker_version_scheme: upstream-revision-python
 project_description: Prefect Process Work Pool向けWorker Dockerイメージ
 project_name: prefect-worker
 project_version: 3.8.2
