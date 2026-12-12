@@ -34,20 +34,16 @@
 | `project_name` | `prefect-worker` | 正しい。リポジトリ名とWorker Imageの名前に一致する |
 | `project_description` | `Prefect Process Work Pool向けWorker Dockerイメージ` | 正しい。READMEと管理するimageの用途に一致する |
 | `project_version` | `3.8.2` | 初期生成時のSemVer回答として保持する。現在のUpstream Prefect Image Tagは `version` が正本であり、この回答から採番しない |
-| `use_version_management` | `true` | 新設項目の既定値を採用する。Worker Imageの公開入力として `version` を保持する |
 | `author_name` | `みず` | 正しい。MIT LICENSE の著作者名と一致する |
 | `author_email` | `mizu.copo@gmail.com` | 正しい。リポジトリのcommit作者メールと一致する。このプロジェクトの公開タグの作者は GitHub Actions |
 | `docker_registry` | `mizucopo` | 正しい。Docker Hub のnamespaceおよびログインユーザーと一致する |
 | `use_aws_ecr` | `false` | 正しい。配布先は AWS ECR ではなく Docker Hub |
 | `use_chrome_extension` | `false` | 正しい。Chrome Extension のsource、package、buildは存在しない |
 | `use_docker` | `true` | 正しい。このリポジトリの主要成果物は単一の Worker Image |
-| `use_gh_actions_docker_release` | `false` | 正しい。共通の Docker Project Pipeline を使って公開する |
-| `use_gh_actions_docker_project_pipeline` | `true` | 共通パイプラインで単一イメージをビルド・検証する。公開条件は [CONTRIBUTING.md](../CONTRIBUTING.md#リリース分類) に従う |
-| `docker_project_version_scheme` | `upstream-revision` | `version` は Upstream Prefect Image Tag |
+| `release_type` | `docker-project` | 共通パイプラインで単一イメージをビルド・検証する。公開条件は [CONTRIBUTING.md](../CONTRIBUTING.md#リリース分類) に従う |
+| `docker_project_version_scheme` | `upstream-revision` | `version` は Upstream Prefect Image Tag。初回は無サフィックスから検査し、占有されていれば次の未使用改訂へ進む |
 | `docker_project_upstream_version_format` | `semver-python` | Python バリアントを含む親イメージのタグを維持する |
-| `docker_project_initial_revision_zero` | `true` | 初回は無サフィックスを検査し、占有されていれば次の未使用改訂へ進む |
 | `docker_project_build` | `.copier-answers.yml` を参照 | Dockerfile、ビルド引数、スモークテスト、リリース本文を宣言し、共通処理から使う |
-| `use_gh_actions_release` | `false` | 正しい。GitHub Release は Docker Project Pipeline が作る |
 | `use_mit_license` | `true` | 正しい。MIT LICENSEを使用している |
 | `use_python` | `false` | 正しい。親imageにはPythonが含まれるが、このリポジトリ自体はPython packageやPython toolchainを管理しない |
 | `use_rust` | `false` | 正しい。Rust sourceとCargo projectは存在しない |
