@@ -41,8 +41,7 @@
 | `use_chrome_extension` | `false` | 正しい。Chrome Extension のsource、package、buildは存在しない |
 | `use_docker` | `true` | 正しい。このリポジトリの主要成果物は単一の Worker Image |
 | `release_type` | `docker-project` | 共通パイプラインで単一イメージをビルド・検証する。公開条件は [CONTRIBUTING.md](../CONTRIBUTING.md#リリース分類) に従う |
-| `docker_project_version_scheme` | `upstream-revision` | `version` は Upstream Prefect Image Tag。初回は無サフィックスから検査し、占有されていれば次の未使用改訂へ進む |
-| `docker_project_upstream_version_format` | `semver-python` | Python バリアントを含む親イメージのタグを維持する |
+| `docker_version_scheme` | `upstream-revision-python` | `version` は Python バリアント付きの Upstream Prefect Image Tag。初回は無サフィックスから検査し、使用済みなら次の未使用の改訂番号へ進む |
 | `docker_project_build` | `.copier-answers.yml` を参照 | Dockerfile、ビルド引数、スモークテスト、リリース本文を宣言し、共通処理から使う |
 | `use_mit_license` | `true` | 正しい。MIT LICENSEを使用している |
 | `use_python` | `false` | 正しい。親imageにはPythonが含まれるが、このリポジトリ自体はPython packageやPython toolchainを管理しない |
@@ -50,6 +49,8 @@
 | `use_tauri` | `false` | 正しい。Tauri applicationは存在しない |
 
 無効なruntimeや配布機能にだけ表示される条件付き質問は、回答ファイルへ推測で追加しません。現在は `python_version`、`rust_version`、`node_version`、Chrome Extension/Tauriの各設定、AWS account/region、Chrome Extension release設定が対象外です。
+
+公開時に検査するファイルはテンプレートがビルド宣言をもとに決めます。`.github/release.json` の `publication.release_paths` に `version`、`revision`、`Dockerfile`、`.github/release.json`、`.github/docker-project-build.json` が含まれることを更新時に確認します。
 
 Dockerfile と製品固有の検証項目はこのリポジトリで管理します。公開の順序やタグの検査は共通パイプラインに任せます。Python を実行するのは共通 CI の内部のみで、このリポジトリの製品ランタイム設定は変更しません。
 
