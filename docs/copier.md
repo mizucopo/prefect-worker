@@ -42,7 +42,6 @@
 | `use_docker` | `true` | 正しい。このリポジトリの主要成果物は単一の Worker Image |
 | `release_type` | `docker-project` | 共通パイプラインで単一イメージをビルド・検証する。公開条件は [CONTRIBUTING.md](../CONTRIBUTING.md#リリース分類) に従う |
 | `docker_version_scheme` | `upstream-revision-python` | `version` は Python バリアント付きの Upstream Prefect Image Tag。初回は無サフィックスから検査し、使用済みなら次の未使用の改訂番号へ進む |
-| `docker_project_build` | `.copier-answers.yml` を参照 | Dockerfile、ビルド引数、スモークテスト、リリース本文を宣言し、共通処理から使う |
 | `use_mit_license` | `true` | 正しい。MIT LICENSEを使用している |
 | `use_python` | `false` | 正しい。親imageにはPythonが含まれるが、このリポジトリ自体はPython packageやPython toolchainを管理しない |
 | `use_rust` | `false` | 正しい。Rust sourceとCargo projectは存在しない |
@@ -50,9 +49,11 @@
 
 無効なruntimeや配布機能にだけ表示される条件付き質問は、回答ファイルへ推測で追加しません。現在は `python_version`、`rust_version`、`node_version`、Chrome Extension/Tauriの各設定、AWS account/region、Chrome Extension release設定が対象外です。
 
-公開時に検査するファイルはテンプレートがビルド宣言をもとに決めます。`.github/release.json` の `publication.release_paths` に `version`、`revision`、`Dockerfile`、`.github/release.json`、`.github/docker-project-build.json` が含まれることを更新時に確認します。
+## Worker Image のビルド宣言
 
-Dockerfile と製品固有の検証項目はこのリポジトリで管理します。公開の順序やタグの検査は共通パイプラインに任せます。Python を実行するのは共通 CI の内部のみで、このリポジトリの製品ランタイム設定は変更しません。
+[ビルド宣言](../.github/docker-project-build.json) はこのリポジトリで管理します。Dockerfile のパス、ビルド引数、スモークテスト、リリース本文の補足を変更するときは、この JSON を編集します。Copier の更新時は既存の宣言を保持します。
+
+PR 検査と公開では、共通パイプラインが対象コミットの [公開設定](../.github/release.json) とビルド宣言を読み取ります。更新時は、公開設定に記録された `version`、`revision`、`.github/release.json` に加えて、解決後の `release_paths` に `Dockerfile` と `.github/docker-project-build.json` が含まれることを確認します。
 
 ## 共通ポリシーの強制範囲
 
@@ -70,7 +71,7 @@ Dockerfile と製品固有の検証項目はこのリポジトリで管理しま
 
 ### `repo-template` 側へ汎用化する共通変更
 
-Worker Image は `docker_project_build` のビルド引数で親イメージを指定します。この構成ではテンプレートが Docker の Dependabot 監視を生成しません。
+Worker Image はビルド宣言の `PREFECT_IMAGE_TAG` 引数で親イメージのタグを指定します。この構成ではテンプレートが Docker の Dependabot 監視を生成しません。
 
 GitHub Actions の監視はテンプレートが生成します。共通 Action のバージョン更新は `repo-template` 側で行い、Copier で取り込みます。
 
@@ -79,5 +80,5 @@ GitHub Actions の監視はテンプレートが生成します。共通 Action 
 ### このリポジトリに残す製品固有の内容
 
 - `version` は Python バリアント付きの Upstream Prefect Image Tag です。`revision` は公開ワークフローが自動採番時に記録します。
-- ルートの `Dockerfile` と Worker Image の検証項目を管理します。ビルド引数とスモークテストは Copier の回答に記載します。
+- ルートの `Dockerfile` と [Worker Image のビルド宣言](#worker-image-のビルド宣言) を管理します。
 - README と CONTEXT に記載したプロジェクトの仕様や利用方法。
