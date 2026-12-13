@@ -16,13 +16,8 @@
   "publication": {
     "release_tag": "{version}{revision_suffix}",
     "github_release": true,
-    "release_paths": [
-      "version",
-      "revision",
-      "Dockerfile",
-      ".github/release.json",
-      ".github/docker-project-build.json"
-    ],
+    "resolve_project_inputs": true,
+    "release_paths": ["version", "revision", ".github/release.json"],
     "latest_image": "extended",
     "images": [
       {
