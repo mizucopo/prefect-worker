@@ -2,6 +2,8 @@
 
 Prefect の Process Work Pool 向け Worker Image を Docker Hub の `mizucopo/prefect-worker` に公開します。Worker Image には、Prefect 公式イメージに加えて Docker CLI、gzip、PostgreSQL 16・17・18 のクライアントツールが含まれます。
 
+`linux/amd64` と `linux/arm64` をサポートします。両方に対応したタグでは、Docker がホストに合うイメージを選びます。以前に公開された固定タグには AMD64 版しかないものがあります。
+
 ## 公開タグ
 
 GitHub Release に記載された固定タグを使います。Git タグ、GitHub Release のイメージ参照、Docker Hub の固定タグは同じ公開版を指します。
@@ -16,9 +18,9 @@ GitHub Release に記載された固定タグを使います。Git タグ、GitH
 
 ## リリースする
 
-上流版を更新する PR では、`version` に Prefect 公式イメージのタグを Python バリアントまで含めて記載します。同じ上流版の修正では、ワークフローが次の改訂を採番します。公開する PR には [CONTRIBUTING.md](CONTRIBUTING.md#リリース分類) に従って分類ラベルを付け、理由を本文に記載してください。
+上流版を更新する PR では、`version` と `Dockerfile` の `ARG PREFECT_IMAGE_TAG` に、Python バリアントを含む同じ Prefect 公式イメージのタグを指定します。同じ上流版の修正では、ワークフローが次の改訂を採番します。公開する PR には [CONTRIBUTING.md](CONTRIBUTING.md#リリース分類) に従って分類ラベルを付け、理由を本文に記載してください。
 
-`main` へ最後に squash merge した PR に分類ラベルがあれば、[Docker Project Release](.github/workflows/docker-release.yml) が採番、ビルド、検証、公開を実行します。公開が中断した場合は元の実行を再実行します。ワークフローは検証が完了した安定版だけを `latest` に昇格し、古い実行の再開時も新しい `latest` を保持します。
+`main` へ最後に squash merge した PR に分類ラベルがあれば、[Docker Release](.github/workflows/docker-release.yml) が採番、ビルド、検証、公開を実行します。公開が中断した場合は元の実行を再実行します。ワークフローは検証が完了した安定版だけを `latest` に昇格し、古い実行の再開時も新しい `latest` を保持します。
 
 ## 固定タグの移行
 
@@ -26,21 +28,17 @@ GitHub Release に記載された固定タグを使います。Git タグ、GitH
 2. 配布先の Compose や構成管理にある Worker Image の指定を、確認済みの固定タグへ更新します。サービス名、Work Pool、起動コマンドとマウントは既存の設定を使います。
 3. 設定を適用して Worker を再作成し、接続と Flow 実行を確認します。不具合があれば、直前の `-process` 固定タグに戻して再適用します。
 
-Release 名から `-process` を組み立てる更新処理は、Release に記載された固定タグを扱えるようにしてから再開します。上流版の更新処理が旧 Dockerfile や手書きの `revision` を参照する場合は、ルートの `Dockerfile` と `version` を使うように変更します。対応までの上流版更新は `version` の PR で行えます。
+Release 名から `-process` を組み立てる更新処理は、Release に記載された固定タグを扱えるようにしてから再開します。上流版の更新を自動化する場合も、`version` と `Dockerfile` の `PREFECT_IMAGE_TAG` を同じ PR で更新してください。
 
 ## ローカル検証
 
-Python 3.14、Docker Buildx、ShellCheck を用意して、共通の Docker 品質チェックを実行します。
+Docker Buildx と ShellCheck を用意し、リポジトリのルートで実行します。ホストのアーキテクチャに合わせてビルドし、ネットワークを遮断したコンテナで Docker CLI、Prefect Worker CLI、gzip と PostgreSQL クライアントを確認します。
 
 ```sh
-IMAGE_REPOSITORY=mizucopo/prefect-worker python3.14 .github/scripts/docker-image-pipeline.py quality
-```
-
-手元でイメージをビルドする場合は、次のように上流タグを渡します。
-
-```sh
-docker build --platform linux/amd64 \
-  --build-arg PREFECT_IMAGE_TAG="$(cat version)" -t prefect-worker:local .
+bash tests/docker_release_checks.sh
+docker build --check .
+docker build -t prefect-worker:local .
+bash tests/docker_smoke.sh prefect-worker:local
 ```
 
 ## PostgreSQL クライアント

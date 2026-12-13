@@ -40,7 +40,7 @@
 | `use_aws_ecr` | `false` | 正しい。配布先は AWS ECR ではなく Docker Hub |
 | `use_chrome_extension` | `false` | 正しい。Chrome Extension のsource、package、buildは存在しない |
 | `use_docker` | `true` | 正しい。このリポジトリの主要成果物は単一の Worker Image |
-| `release_type` | `docker-project` | 共通パイプラインで単一イメージをビルド・検証する。公開条件は [CONTRIBUTING.md](../CONTRIBUTING.md#リリース分類) に従う |
+| `release_type` | `docker` | 共通の Docker ワークフローで AMD64・ARM64 の両方をビルド・検証する。公開条件は [CONTRIBUTING.md](../CONTRIBUTING.md#リリース分類) に従う |
 | `docker_version_scheme` | `upstream-revision-python` | `version` は Python バリアント付きの Upstream Prefect Image Tag。初回は無サフィックスから検査し、使用済みなら次の未使用の改訂番号へ進む |
 | `use_mit_license` | `true` | 正しい。MIT LICENSEを使用している |
 | `use_python` | `false` | 正しい。親imageにはPythonが含まれるが、このリポジトリ自体はPython packageやPython toolchainを管理しない |
@@ -49,11 +49,11 @@
 
 無効なruntimeや配布機能にだけ表示される条件付き質問は、回答ファイルへ推測で追加しません。現在は `python_version`、`rust_version`、`node_version`、Chrome Extension/Tauriの各設定、AWS account/region、Chrome Extension release設定が対象外です。
 
-## Worker Image のビルド宣言
+## Worker Image のビルドと検証
 
-[ビルド宣言](../.github/docker-project-build.json) はこのリポジトリで管理します。Dockerfile のパス、ビルド引数、スモークテスト、リリース本文の補足を変更するときは、この JSON を編集します。Copier の更新時は既存の宣言を保持します。
+`version` と [Dockerfile](../Dockerfile) の `ARG PREFECT_IMAGE_TAG` は、Python バリアントを含めて同じタグにそろえます。ビルドでは Dockerfile の既定値を使います。
 
-PR 検査と公開では、共通パイプラインが対象コミットの [公開設定](../.github/release.json) とビルド宣言を読み取ります。更新時は、公開設定に記録された `version`、`revision`、`.github/release.json` に加えて、解決後の `release_paths` に `Dockerfile` と `.github/docker-project-build.json` が含まれることを確認します。
+PR と公開で [入力検査](../tests/docker_release_checks.sh) を実行し、上流タグの一致、PostgreSQL の配布元とクライアントの指定、ShellCheck の結果を確認します。ビルド後に [スモークテスト](../tests/docker_smoke.sh) を実行します。
 
 ## 共通ポリシーの強制範囲
 
@@ -71,14 +71,12 @@ PR 検査と公開では、共通パイプラインが対象コミットの [公
 
 ### `repo-template` 側へ汎用化する共通変更
 
-Worker Image はビルド宣言の `PREFECT_IMAGE_TAG` 引数で親イメージのタグを指定します。この構成ではテンプレートが Docker の Dependabot 監視を生成しません。
+親イメージを更新する際は、`Dockerfile` の `PREFECT_IMAGE_TAG` と `version` を同じ PR で更新します。共通 Action のバージョン更新は `repo-template` 側で行い、Copier で取り込みます。
 
-GitHub Actions の監視はテンプレートが生成します。共通 Action のバージョン更新は `repo-template` 側で行い、Copier で取り込みます。
-
-既存の公開処理は [repo-template #242](https://github.com/mizucopo/repo-template/pull/242) で共通パイプラインに移行しました。現在は同じパイプラインの単一イメージ構成でビルド、検証、採番、公開を行います。[Docker Project Pipeline の仕様](docker-project-pipeline.md) を参照してください。
+採番と公開は共通の [Docker Release](../.github/workflows/docker-release.yml) を使います。[公開と復旧の手順](release.md) を参照してください。
 
 ### このリポジトリに残す製品固有の内容
 
 - `version` は Python バリアント付きの Upstream Prefect Image Tag です。`revision` は公開ワークフローが自動採番時に記録します。
-- ルートの `Dockerfile` と [Worker Image のビルド宣言](#worker-image-のビルド宣言) を管理します。
+- ルートの `Dockerfile` と [Worker Image のビルドと検証](#worker-image-のビルドと検証) に使うスクリプトを管理します。
 - README と CONTEXT に記載したプロジェクトの仕様や利用方法。
