@@ -1,65 +1,8 @@
-_commit: fb29e3a
+_commit: 9b5df1c
 _src_path: git@github.com:mizucopo/repo-template.git
 author_email: mizu.copo@gmail.com
 author_name: みず
-docker_build_context_rules: []
-docker_project_build:
-    images:
-        extended:
-            args:
-                PREFECT_IMAGE_TAG:
-                    version: true
-            check: true
-            dockerfile: Dockerfile
-            dockerfile_contains:
-            - https://apt.postgresql.org/pub/repos/apt
-            - https://www.postgresql.org/media/keys/ACCC4CF8.asc
-            - postgresql-client-16
-            - postgresql-client-17
-            - postgresql-client-18
-            platform: linux/amd64
-            smoke:
-            -   - docker
-                - --version
-            -   - prefect
-                - worker
-                - start
-                - --help
-            -   - gzip
-                - --version
-            -   - test
-                - -x
-                - /usr/lib/postgresql/16/bin/psql
-            -   - test
-                - -x
-                - /usr/lib/postgresql/16/bin/pg_dump
-            -   - test
-                - -x
-                - /usr/lib/postgresql/16/bin/pg_dumpall
-            -   - test
-                - -x
-                - /usr/lib/postgresql/17/bin/psql
-            -   - test
-                - -x
-                - /usr/lib/postgresql/17/bin/pg_dump
-            -   - test
-                - -x
-                - /usr/lib/postgresql/17/bin/pg_dumpall
-            -   - test
-                - -x
-                - /usr/lib/postgresql/18/bin/psql
-            -   - test
-                - -x
-                - /usr/lib/postgresql/18/bin/pg_dump
-            -   - test
-                - -x
-                - /usr/lib/postgresql/18/bin/pg_dumpall
-    notes:
-        labels:
-            extended: Worker Image
-    shellcheck: true
 docker_registry: mizucopo
-docker_release_tag_prefix: ''
 docker_version_scheme: upstream-revision-python
 project_description: Prefect Process Work Pool向けWorker Dockerイメージ
 project_name: prefect-worker
