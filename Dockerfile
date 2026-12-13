@@ -1,5 +1,4 @@
-# check=skip=InvalidDefaultArgInFrom
-ARG PREFECT_IMAGE_TAG
+ARG PREFECT_IMAGE_TAG=3.9.6-python3.14
 FROM prefecthq/prefect:${PREFECT_IMAGE_TAG}
 
 ARG DEBIAN_FRONTEND=noninteractive
