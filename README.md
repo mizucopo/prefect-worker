@@ -53,7 +53,13 @@ bash tests/docker_smoke.sh prefect-worker:local
 
 ## Compose
 
-公開済みの Worker Image を固定タグで指定し、Host Docker Daemon の Docker socket をマウントします。イメージのタグは実際に公開された固定タグに置き換えてください。
+以下は**既存の Compose への追記例**です。`services:` の下に、既存のサービスと同じ深さで追加してください。
+
+- 既存の Prefect Server（`prefect-server`）にヘルスチェックを設定し、Worker も同じネットワーク（`minipc`）に接続します。
+- ホストの `/opt/prefect/flows` に Flow のプロジェクト（`pyproject.toml` と `uv.lock` を含む）を配置します。`/opt/prefect` を `/app` にマウントし、`/app/flows` を Worker の作業ディレクトリに指定します。
+- Prefect Server に対象の Process Work Pool（`process-pool`）を用意します。
+
+例のサービス名、`PREFECT_API_URL`、ネットワーク名、パス、Work Pool 名は環境に合わせて置き換えてください。Worker Image には公開済みの固定タグを指定し、Host Docker Daemon の Docker socket をマウントします。
 
 ```yaml
 prefect-process-worker:
@@ -73,5 +79,7 @@ prefect-process-worker:
   working_dir: /app/flows
   command: sh -c "uv sync --frozen --no-dev && . .venv/bin/activate && prefect worker start --pool process-pool --type process"
 ```
+
+起動後は Prefect UI で対象の Work Pool を開き、Worker がオンラインになっていることを確認します。必要に応じて、その Work Pool で代表的な Flow を実行し、正常に完了することを確認してください。
 
 Copier の設定と更新手順は [Copier運用](docs/copier.md) を参照してください。
