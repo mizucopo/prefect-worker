@@ -1,4 +1,4 @@
-ARG PREFECT_IMAGE_TAG=3.9.8-python3.14
+ARG PREFECT_IMAGE_TAG=3.9.9-python3.14
 FROM prefecthq/prefect:${PREFECT_IMAGE_TAG}
 
 ARG DEBIAN_FRONTEND=noninteractive
