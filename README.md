@@ -2,33 +2,26 @@
 
 Prefect の Process Work Pool 向け Worker Image を Docker Hub の `mizucopo/prefect-worker` に公開します。Worker Image には、Prefect 公式イメージに加えて Docker CLI、gzip、PostgreSQL 16・17・18 のクライアントツールが含まれます。
 
-`linux/amd64` と `linux/arm64` をサポートします。両方に対応したタグでは、Docker がホストに合うイメージを選びます。以前に公開された固定タグには AMD64 版しかないものがあります。
+現行の Worker Image は `linux/amd64` と `linux/arm64` に対応し、Docker がホストに合うイメージを選びます。
 
 ## 公開タグ
 
-GitHub Release に記載された固定タグを使います。Git タグ、GitHub Release のイメージ参照、Docker Hub の固定タグは同じ公開版を指します。
+[最新の GitHub Release](https://github.com/mizucopo/prefect-worker/releases/latest) の **Docker Images** 欄で、`docker pull` に記載された固定タグを確認します。特定の版を使う場合は、[リリース一覧](https://github.com/mizucopo/prefect-worker/releases) から対象の版を開いてください。
 
-| 公開 | Docker Hub のタグ例 |
+| 公開 | Docker Hub の固定タグの形式 |
 | --- | --- |
-| 上流版の初回 | `3.9.6-python3.14` |
-| 同じ上流版の改訂 | `3.9.6-python3.14-r1`、`3.9.6-python3.14-r2` |
-| 検証済みの最新安定版 | `latest` |
+| 上流版の初回 | `x.y.z-pythonx.y` |
+| 同じ上流版の改訂 | `x.y.z-pythonx.y-rn` |
 
-`3.9.6-python3.14` の Git タグは旧方式で公開済みです。この上流版を単一イメージに移行するときは、`3.9.6-python3.14-r1` 以降の未使用タグをワークフローが選びます。公開済みの固定タグは上書きせず、過去の `-base` と `-process` タグも保持します。
+`x.y.z` は Prefect のバージョン、`python` に続く `x.y` は Python のバージョン、`n` は 1 から始まる改訂番号です。Git タグと Docker Hub の固定タグは同じ公開版を指します。`latest` は検証済みの最新安定版を指す可変タグです。
+
+旧タグを使っている場合は、[固定タグの移行とロールバック](docs/worker-image-migration.md) を参照してください。
 
 ## リリースする
 
 上流版を更新する PR では、`version` と `Dockerfile` の `ARG PREFECT_IMAGE_TAG` に、Python バリアントを含む同じ Prefect 公式イメージのタグを指定します。同じ上流版の修正では、ワークフローが次の改訂を採番します。公開する PR には [CONTRIBUTING.md](CONTRIBUTING.md#リリース分類) に従って分類ラベルを付け、理由を本文に記載してください。
 
 `main` へ最後に squash merge した PR に分類ラベルがあれば、[Docker Release](.github/workflows/docker-release.yml) が採番、ビルド、検証、公開を実行します。公開が中断した場合は元の実行を再実行します。ワークフローは検証が完了した安定版だけを `latest` に昇格し、古い実行の再開時も新しい `latest` を保持します。
-
-## 固定タグの移行
-
-1. 単一イメージの GitHub Release が公開されたら、本文に記載された固定タグを取得します。対象のホストでイメージを pull し、Process Work Pool への接続と代表的な Flow の実行を確認します。
-2. 配布先の Compose や構成管理にある Worker Image の指定を、確認済みの固定タグへ更新します。サービス名、Work Pool、起動コマンドとマウントは既存の設定を使います。
-3. 設定を適用して Worker を再作成し、接続と Flow 実行を確認します。不具合があれば、直前の `-process` 固定タグに戻して再適用します。
-
-Release 名から `-process` を組み立てる更新処理は、Release に記載された固定タグを扱えるようにしてから再開します。上流版の更新を自動化する場合も、`version` と `Dockerfile` の `PREFECT_IMAGE_TAG` を同じ PR で更新してください。
 
 ## ローカル検証
 
@@ -59,11 +52,13 @@ bash tests/docker_smoke.sh prefect-worker:local
 - ホストの `/opt/prefect/flows` に Flow のプロジェクト（`pyproject.toml` と `uv.lock` を含む）を配置します。`/opt/prefect` を `/app` にマウントし、`/app/flows` を Worker の作業ディレクトリに指定します。
 - Prefect Server に対象の Process Work Pool（`process-pool`）を用意します。
 
-例のサービス名、`PREFECT_API_URL`、ネットワーク名、パス、Work Pool 名は環境に合わせて置き換えてください。Worker Image には公開済みの固定タグを指定し、Host Docker Daemon の Docker socket をマウントします。
+例のサービス名、`PREFECT_API_URL`、ネットワーク名、パス、Work Pool 名は環境に合わせて置き換えてください。Host Docker Daemon の Docker socket をマウントします。
+
+例の `image` の値はプレースホルダーです。[GitHub Release](https://github.com/mizucopo/prefect-worker/releases) の **Docker Images** 欄から、`docker pull` に続くイメージ名と公開済みの固定タグをまとめてコピーし、`image` の値を置き換えてください。
 
 ```yaml
 prefect-process-worker:
-  image: "mizucopo/prefect-worker:3.9.6-python3.14-r1"
+  image: "mizucopo/prefect-worker:x.y.z-pythonx.y-rn"
   restart: unless-stopped
   container_name: prefect-process-worker
   networks:
