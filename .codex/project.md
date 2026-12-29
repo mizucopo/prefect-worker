@@ -1,6 +1,6 @@
 # Prefect Worker Image 固有の指示
 
-用語は `CONTEXT.md`、Worker Image Tag と公開・移行手順は `README.md`、Copier 回答は `docs/copier.md` を参照します。
+用語は `CONTEXT.md`、Worker Image Tag と利用手順は `README.md`、公開手順は `docs/image-maintenance.md`、移行手順は `docs/worker-image-migration.md`、Copier 回答は `docs/copier.md` を参照します。
 
 ## 検証
 
