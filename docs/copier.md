@@ -31,6 +31,7 @@
 
 | 項目 | 現在値 | 判定と理由 |
 | --- | --- | --- |
+| `accept_contributions` | `false` | 生成の既存回答を維持する。 |
 | `project_name` | `prefect-worker` | 正しい。リポジトリ名とWorker Imageの名前に一致する |
 | `project_description` | `Prefect Process Work Pool向けWorker Dockerイメージ` | 正しい。READMEと管理するimageの用途に一致する |
 | `project_version` | `3.8.2` | 初期生成時のSemVer回答として保持する。現在のUpstream Prefect Image Tagは `version` が正本であり、この回答から採番しない |
@@ -49,34 +50,9 @@
 
 無効なruntimeや配布機能にだけ表示される条件付き質問は、回答ファイルへ推測で追加しません。現在は `python_version`、`rust_version`、`node_version`、Chrome Extension/Tauriの各設定、AWS account/region、Chrome Extension release設定が対象外です。
 
-## Worker Image のビルドと検証
+## 固有差分の維持
 
-`version` と [Dockerfile](../Dockerfile) の `ARG PREFECT_IMAGE_TAG` は、Python バリアントを含めて同じタグにそろえます。ビルドでは Dockerfile の既定値を使います。
-
-PR と公開で [入力検査](../tests/docker_release_checks.sh) を実行し、上流タグの一致、PostgreSQL の配布元とクライアントの指定、ShellCheck の結果を確認します。ビルド後に [スモークテスト](../tests/docker_smoke.sh) を実行します。
-
-## 共通ポリシーの強制範囲
-
-`repo-template-policy-target.yml` は `pull_request_target` で既定ブランチ側の共通検査を実行します。[導入手順](https://github.com/mizucopo/repo-template/blob/main/docs/repo-template-policy-trust.md) に従って、更新後の PR で起動と結果を確認してください。
-
-## テンプレート差分
-
-### 解消する古い、または不要な独自差分
-
-- `AGENTS.md`、`CONTRIBUTING.md`、PRテンプレート、`docs/agents/` は最新テンプレートを採用し、生成対象から外れた `CLAUDE.md` は削除する
-- project固有の検証、release方針、設計文書への案内は、テンプレートが用意する `.codex/project.md` に記録する
-- `.gitignore` は共通のAnsible runtime state除外を採用し、Docker build contextの説明は `docs/docker-build-context.md` を採用する
-- `.copier-answers.yml` は現行schemaの既定値と最新 `_commit` を記録する。更新開始時とPR提出直前に `repo-template/main` を取得し、記録されたrevisionがその先端を指すことを確認する
-- GitHub Actions の監視設定は `.github/dependabot.yml` の生成結果に従う
-
-### `repo-template` 側へ汎用化する共通変更
-
-親イメージを更新する際は、`Dockerfile` の `PREFECT_IMAGE_TAG` と `version` を同じ PR で更新します。共通 Action のバージョン更新は `repo-template` 側で行い、Copier で取り込みます。
-
-採番と公開は共通の [Docker Release](../.github/workflows/docker-release.yml) を使います。[公開と復旧の手順](release.md) を参照してください。
-
-### このリポジトリに残す製品固有の内容
-
-- `version` は Python バリアント付きの Upstream Prefect Image Tag です。`revision` は公開ワークフローが自動採番時に記録します。
-- ルートの `Dockerfile` と [Worker Image のビルドと検証](#worker-image-のビルドと検証) に使うスクリプトを管理します。
-- README と CONTEXT に記載したプロジェクトの仕様や利用方法。
+- 製品固有の検証、公開方針、設計文書への案内は `.codex/project.md` に記録します。
+- ビルド・公開条件と検証は [イメージのビルド・保守](image-maintenance.md) を確認します。
+- 生成ファイルの共通差分は上流 repo-template から取り込み、製品の Dockerfile、版、検証スクリプトを保持します。
+- `repo-template-policy-target.yml` は `pull_request_target` で既定ブランチ側の共通検査を実行します。[導入手順](https://github.com/mizucopo/repo-template/blob/main/docs/repo-template-policy-trust.md) に従い、更新後の PR の検査結果を確認します。

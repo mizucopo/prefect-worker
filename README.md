@@ -15,24 +15,7 @@ Prefect の Process Work Pool 向け Worker Image を Docker Hub の `mizucopo/p
 
 `x.y.z` は Prefect のバージョン、`python` に続く `x.y` は Python のバージョン、`n` は 1 から始まる改訂番号です。Git タグと Docker Hub の固定タグは同じ公開版を指します。`latest` は検証済みの最新安定版を指す可変タグです。
 
-旧タグを使っている場合は、[固定タグの移行とロールバック](docs/worker-image-migration.md) を参照してください。
-
-## リリースする
-
-上流版を更新する PR では、`version` と `Dockerfile` の `ARG PREFECT_IMAGE_TAG` に、Python バリアントを含む同じ Prefect 公式イメージのタグを指定します。同じ上流版の修正では、ワークフローが次の改訂を採番します。公開する PR には [CONTRIBUTING.md](CONTRIBUTING.md#リリース分類) に従って分類ラベルを付け、理由を本文に記載してください。
-
-`main` へ最後に squash merge した PR に分類ラベルがあれば、[Docker Release](.github/workflows/docker-release.yml) が採番、ビルド、検証、公開を実行します。公開が中断した場合は元の実行を再実行します。ワークフローは検証が完了した安定版だけを `latest` に昇格し、古い実行の再開時も新しい `latest` を保持します。
-
-## ローカル検証
-
-Docker Buildx と ShellCheck を用意し、リポジトリのルートで実行します。ホストのアーキテクチャに合わせてビルドし、ネットワークを遮断したコンテナで Docker CLI、Prefect Worker CLI、gzip と PostgreSQL クライアントを確認します。
-
-```sh
-bash tests/docker_release_checks.sh
-docker build --check .
-docker build -t prefect-worker:local .
-bash tests/docker_smoke.sh prefect-worker:local
-```
+旧タグを使っている場合は、文書索引の「固定タグの移行とロールバック」を参照してください。
 
 ## PostgreSQL クライアント
 
@@ -52,7 +35,7 @@ bash tests/docker_smoke.sh prefect-worker:local
 - ホストの `/opt/prefect/flows` に Flow のプロジェクト（`pyproject.toml` と `uv.lock` を含む）を配置します。`/opt/prefect` を `/app` にマウントし、`/app/flows` を Worker の作業ディレクトリに指定します。
 - Prefect Server に対象の Process Work Pool（`process-pool`）を用意します。
 
-例のサービス名、`PREFECT_API_URL`、ネットワーク名、パス、Work Pool 名は環境に合わせて置き換えてください。Host Docker Daemon の Docker socket をマウントします。
+例のサービス名、`PREFECT_API_URL`、ネットワーク名、パス、Work Pool 名は環境に合わせて置き換えてください。ホストの Docker ソケットをマウントするため、Worker はホスト上の Docker デーモンを操作できます。信頼できる Flow と Worker だけで使用してください。
 
 例の `image` の値はプレースホルダーです。[GitHub Release](https://github.com/mizucopo/prefect-worker/releases) の **Docker Images** 欄から、`docker pull` に続くイメージ名と公開済みの固定タグをまとめてコピーし、`image` の値を置き換えてください。
 
@@ -75,6 +58,12 @@ prefect-process-worker:
   command: sh -c "uv sync --frozen --no-dev && . .venv/bin/activate && prefect worker start --pool process-pool --type process"
 ```
 
-起動後は Prefect UI で対象の Work Pool を開き、Worker がオンラインになっていることを確認します。必要に応じて、その Work Pool で代表的な Flow を実行し、正常に完了することを確認してください。
+既存の Compose ファイルを確認し、例のサービス名を使用する場合は `docker compose up -d prefect-process-worker` で起動します。起動後は Prefect UI で対象の Work Pool を開き、Worker がオンラインになっていることを確認します。必要に応じて、その Work Pool で代表的な Flow を実行し、正常に完了することを確認してください。
 
-Copier の設定と更新手順は [Copier運用](docs/copier.md) を参照してください。
+## 文書索引
+
+- [固定タグの移行とロールバック](docs/worker-image-migration.md)
+- [イメージのビルド・保守](docs/image-maintenance.md)
+- [用語と設計の前提](CONTEXT.md)
+- [エージェントの作業指針](AGENTS.md)
+- [MIT ライセンス](LICENSE)
